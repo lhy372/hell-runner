@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>地狱狂奔 - 马浩然</title>
+    <title>蓝精灵大冒险</title>
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Creepster&family=Noto+Sans+SC:wght@400;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Noto+Sans+SC:wght@400;700&display=swap');
         
         * {
             margin: 0;
@@ -14,7 +14,7 @@
         }
         
         body {
-            background: #0a0000;
+            background: linear-gradient(180deg, #87CEEB 0%, #98FB98 100%);
             display: flex;
             justify-content: center;
             align-items: center;
@@ -49,7 +49,7 @@
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            background: rgba(10, 0, 0, 0.95);
+            background: rgba(135, 206, 235, 0.95);
             z-index: 10;
         }
         
@@ -58,22 +58,27 @@
         }
         
         .title {
-            font-family: 'Creepster', cursive;
+            font-family: 'Fredoka One', cursive;
             font-size: 4rem;
-            color: #8b0000;
-            text-shadow: 0 0 20px #ff0000, 0 0 40px #8b0000;
+            color: #1E90FF;
+            text-shadow: 3px 3px 0 #fff, 0 0 20px #00BFFF;
             margin-bottom: 20px;
-            animation: flicker 3s infinite;
+            animation: bounce 2s infinite;
+        }
+        
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
         }
         
         .subtitle {
             font-size: 1.5rem;
-            color: #3d5c3d;
+            color: #228B22;
             margin-bottom: 40px;
         }
         
         .instructions {
-            color: #666;
+            color: #4682B4;
             font-size: 1rem;
             text-align: center;
             line-height: 2;
@@ -81,1140 +86,599 @@
         }
         
         .instructions span {
-            color: #8b0000;
+            color: #FF6347;
+            font-weight: bold;
         }
         
         .btn {
-            font-family: 'Creepster', cursive;
+            font-family: 'Fredoka One', cursive;
             font-size: 1.8rem;
             padding: 15px 50px;
-            background: linear-gradient(180deg, #3d0000 0%, #1a0000 100%);
-            border: 2px solid #8b0000;
-            color: #ff4444;
+            background: linear-gradient(180deg, #00BFFF 0%, #1E90FF 100%);
+            border: 3px solid #fff;
+            border-radius: 50px;
+            color: #fff;
             cursor: pointer;
             transition: all 0.3s;
-            text-shadow: 0 0 10px #ff0000;
+            box-shadow: 0 5px 15px rgba(0, 191, 255, 0.4);
         }
         
         .btn:hover {
-            background: linear-gradient(180deg, #5d0000 0%, #2a0000 100%);
-            box-shadow: 0 0 30px rgba(139, 0, 0, 0.5);
-            transform: scale(1.05);
+            transform: scale(1.1);
+            box-shadow: 0 8px 25px rgba(0, 191, 255, 0.6);
         }
         
         .score-display {
-            font-size: 2rem;
-            color: #8b0000;
-            margin: 20px 0;
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            font-family: 'Fredoka One', cursive;
+            font-size: 1.5rem;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.3);
+            z-index: 5;
+            background: rgba(255, 255, 255, 0.3);
+            padding: 10px 20px;
+            border-radius: 25px;
         }
         
-        .high-score {
-            font-size: 1.2rem;
-            color: #3d5c3d;
-            margin-bottom: 30px;
+        .score-display span {
+            color: #FFD700;
         }
         
-        @keyframes flicker {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.8; }
-            75% { opacity: 0.95; }
-            92% { opacity: 0.7; }
-        }
-        
-        #horrorText {
+        .message-overlay {
             position: absolute;
             top: 0;
             left: 0;
             width: 100%;
             height: 100%;
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
             pointer-events: none;
-            z-index: 5;
-            opacity: 0;
-            transition: opacity 0.5s;
+            z-index: 4;
         }
         
-        .horror-message {
-            position: absolute;
-            font-family: 'Creepster', cursive;
-            font-size: 2rem;
-            color: #8b0000;
-            text-shadow: 0 0 10px #ff0000, 0 0 20px #8b0000;
-            animation: pulse 2s infinite;
-            white-space: nowrap;
+        .side-message {
+            font-family: 'Fredoka One', cursive;
+            font-size: 1.2rem;
+            color: #FFD700;
+            text-shadow: 2px 2px 0 #FF6347;
+            writing-mode: vertical-rl;
+            text-orientation: mixed;
+            animation: floatMessage 3s ease-in-out infinite;
         }
         
-        @keyframes pulse {
-            0%, 100% { opacity: 0.7; transform: scale(1); }
-            50% { opacity: 1; transform: scale(1.05); }
+        .side-message:nth-child(1) { animation-delay: 0s; }
+        .side-message:nth-child(2) { animation-delay: 0.5s; }
+        
+        @keyframes floatMessage {
+            0%, 100% { opacity: 0.3; transform: translateY(0); }
+            50% { opacity: 1; transform: translateY(-20px); }
         }
     </style>
 </head>
 <body>
     <div id="gameContainer">
         <canvas id="gameCanvas"></canvas>
-        <div id="horrorText"></div>
+        <div class="score-display">蓝莓: <span id="score">0</span> 🫐</div>
+        <div class="message-overlay" id="messageOverlay"></div>
         
         <div id="startScreen">
-            <div class="title">地狱狂奔</div>
-            <div class="subtitle">马浩然的无尽梦魇</div>
+            <div class="title">🫐 蓝精灵大冒险 🫐</div>
+            <div class="subtitle">精灵村快乐跑酷</div>
             <div class="instructions">
-                <span>空格键 / 点击</span> - 跳跃（支持二段跳）<br>
-                <span>↓ 方向键</span> - 下蹲躲避<br><br>
-                躲避障碍，收集鬼火白骨<br>
-                地狱深处，无处可逃...
+                <span>空格键/点击</span> = 跳跃（支持二段跳）<br>
+                <span>↓ 方向键</span> = 下蹲躲避<br>
+                收集蓝莓，躲避障碍！
             </div>
-            <button class="btn" id="startBtn">坠入地狱</button>
+            <button class="btn" onclick="startGame()">🌲 开始冒险 🌲</button>
         </div>
         
         <div id="gameOverScreen">
-            <div class="title">游戏结束</div>
-            <div class="score-display">得分: <span id="finalScore">0</span></div>
-            <div class="high-score">最高分: <span id="highScore">0</span></div>
-            <button class="btn" id="restartBtn">再来一次</button>
+            <div class="title">🌈 精灵需要休息 🌈</div>
+            <div class="subtitle">别担心，下次会更好！</div>
+            <div class="instructions">
+                本次蓝莓: <span id="finalScore">0</span> 🫐<br>
+                最高记录: <span id="bestScore">0</span> 🫐
+            </div>
+            <button class="btn" onclick="restartGame()">🌟 再来一次 🌟</button>
         </div>
     </div>
-
+    
     <script>
         const canvas = document.getElementById('gameCanvas');
         const ctx = canvas.getContext('2d');
         const startScreen = document.getElementById('startScreen');
         const gameOverScreen = document.getElementById('gameOverScreen');
-        const horrorText = document.getElementById('horrorText');
+        const scoreElement = document.getElementById('score');
+        const finalScoreElement = document.getElementById('finalScore');
+        const bestScoreElement = document.getElementById('bestScore');
+        const messageOverlay = document.getElementById('messageOverlay');
         
-        canvas.width = 1200;
-        canvas.height = 700;
-        
-        // Game state
-        let gameRunning = false;
+        // 游戏状态
+        let gameState = 'menu';
         let score = 0;
-        let highScore = parseInt(localStorage.getItem('hellRunnerHighScore')) || 0;
-        let gameSpeed = 6;
-        let groundY = 550;
-        let frameCount = 0;
+        let bestScore = parseInt(localStorage.getItem('smurfBestScore') || '0');
+        let tick = 0;
+        let speed = 4;
         
-        // ========== 恐怖音效系统 (Web Audio API) ==========
+        // 音频上下文
         let audioCtx = null;
-        let masterGain = null;
-        let droneStarted = false;
-        let lastEerieSound = 0;
         
-        function initAudio() {
-            if (audioCtx) return;
-            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-            masterGain = audioCtx.createGain();
-            masterGain.gain.value = 0.4;
-            masterGain.connect(audioCtx.destination);
-        }
-        
-        // 启动恐怖氛围底噪（低频持续的嗡鸣）
-        function startDrone() {
-            if (droneStarted || !audioCtx) return;
-            droneStarted = true;
-            
-            // 主低频 drone - 低沉的地狱氛围
-            const droneOsc = audioCtx.createOscillator();
-            droneOsc.type = 'sawtooth';
-            droneOsc.frequency.value = 40;
-            
-            const droneGain = audioCtx.createGain();
-            droneGain.gain.value = 0.08;
-            
-            const droneFilter = audioCtx.createBiquadFilter();
-            droneFilter.type = 'lowpass';
-            droneFilter.frequency.value = 120;
-            droneFilter.Q.value = 2;
-            
-            droneOsc.connect(droneFilter);
-            droneFilter.connect(droneGain);
-            droneGain.connect(masterGain);
-            droneOsc.start();
-            
-            // 次低频 - 微微的颤动
-            const subOsc = audioCtx.createOscillator();
-            subOsc.type = 'sine';
-            subOsc.frequency.value = 28;
-            
-            const subGain = audioCtx.createGain();
-            subGain.gain.value = 0.12;
-            
-            const subFilter = audioCtx.createBiquadFilter();
-            subFilter.type = 'lowpass';
-            subFilter.frequency.value = 60;
-            
-            subOsc.connect(subFilter);
-            subFilter.connect(subGain);
-            subGain.connect(masterGain);
-            subOsc.start();
-            
-            // LFO 调制 - 让底噪有呼吸感
-            const lfo = audioCtx.createOscillator();
-            lfo.type = 'sine';
-            lfo.frequency.value = 0.15; // 很慢的呼吸节奏
-            const lfoGain = audioCtx.createGain();
-            lfoGain.gain.value = 8;
-            lfo.connect(lfoGain);
-            lfoGain.connect(droneOsc.frequency);
-            lfo.start();
-        }
-        
-        // 随机诡异音效
-        function playEerieSound() {
-            if (!audioCtx || !gameRunning) return;
-            const now = audioCtx.currentTime;
-            
-            // 随机选择诡异音效类型
-            const type = Math.floor(Math.random() * 4);
-            
-            if (type === 0) {
-                // 尖锐的高频啸叫
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                const filter = audioCtx.createBiquadFilter();
-                filter.type = 'bandpass';
-                filter.frequency.value = 800 + Math.random() * 600;
-                filter.Q.value = 10;
-                
-                osc.type = 'sawtooth';
-                osc.frequency.value = 200 + Math.random() * 100;
-                gain.gain.setValueAtTime(0, now);
-                gain.gain.linearRampToValueAtTime(0.06, now + 0.3);
-                gain.gain.linearRampToValueAtTime(0, now + 1.5);
-                osc.frequency.setValueAtTime(200 + Math.random() * 100, now);
-                osc.frequency.linearRampToValueAtTime(80, now + 1.5);
-                
-                osc.connect(filter);
-                filter.connect(gain);
-                gain.connect(masterGain);
-                osc.start(now);
-                osc.stop(now + 1.5);
-            } else if (type === 1) {
-                // 低沉的轰鸣
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                osc.type = 'sine';
-                osc.frequency.value = 50 + Math.random() * 30;
-                gain.gain.setValueAtTime(0, now);
-                gain.gain.linearRampToValueAtTime(0.15, now + 0.2);
-                gain.gain.linearRampToValueAtTime(0, now + 2);
-                osc.connect(gain);
-                gain.connect(masterGain);
-                osc.start(now);
-                osc.stop(now + 2);
-            } else if (type === 2) {
-                // 诡异的铃声
-                const osc = audioCtx.createOscillator();
-                const gain = audioCtx.createGain();
-                osc.type = 'triangle';
-                osc.frequency.value = 800 + Math.random() * 400;
-                gain.gain.setValueAtTime(0.04, now);
-                gain.gain.linearRampToValueAtTime(0, now + 0.5);
-                osc.connect(gain);
-                gain.connect(masterGain);
-                osc.start(now);
-                osc.stop(now + 0.5);
-            } else {
-                // 扭曲的噪音
-                const bufferSize = audioCtx.sampleRate * 0.8;
-                const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-                const data = buffer.getChannelData(0);
-                for (let i = 0; i < bufferSize; i++) {
-                    data[i] = (Math.random() * 2 - 1) * 0.3;
-                }
-                const noise = audioCtx.createBufferSource();
-                noise.buffer = buffer;
-                const filter = audioCtx.createBiquadFilter();
-                filter.type = 'bandpass';
-                filter.frequency.value = 400;
-                filter.Q.value = 5;
-                const gain = audioCtx.createGain();
-                gain.gain.setValueAtTime(0, now);
-                gain.gain.linearRampToValueAtTime(0.08, now + 0.1);
-                gain.gain.linearRampToValueAtTime(0, now + 0.8);
-                noise.connect(filter);
-                filter.connect(gain);
-                gain.connect(masterGain);
-                noise.start(now);
-                noise.stop(now + 0.8);
-            }
-        }
-        
-        // 跳跃音效
-        function playJumpSound() {
-            if (!audioCtx) return;
-            const now = audioCtx.currentTime;
-            
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(120, now);
-            osc.frequency.exponentialRampToValueAtTime(400, now + 0.15);
-            osc.frequency.exponentialRampToValueAtTime(80, now + 0.3);
-            gain.gain.setValueAtTime(0.15, now);
-            gain.gain.linearRampToValueAtTime(0, now + 0.3);
-            osc.connect(gain);
-            gain.connect(masterGain);
-            osc.start(now);
-            osc.stop(now + 0.3);
-        }
-        
-        // 收集道具音效
-        function playCollectSound() {
-            if (!audioCtx) return;
-            const now = audioCtx.currentTime;
-            
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(600, now);
-            osc.frequency.exponentialRampToValueAtTime(1200, now + 0.1);
-            gain.gain.setValueAtTime(0.1, now);
-            gain.gain.linearRampToValueAtTime(0, now + 0.2);
-            osc.connect(gain);
-            gain.connect(masterGain);
-            osc.start(now);
-            osc.stop(now + 0.2);
-        }
-        
-        // 死亡/游戏结束音效
-        function playDeathSound() {
-            if (!audioCtx) return;
-            const now = audioCtx.currentTime;
-            
-            // 第一段：尖叫
-            const osc1 = audioCtx.createOscillator();
-            const gain1 = audioCtx.createGain();
-            osc1.type = 'sawtooth';
-            osc1.frequency.setValueAtTime(600, now);
-            osc1.frequency.exponentialRampToValueAtTime(100, now + 1);
-            gain1.gain.setValueAtTime(0.2, now);
-            gain1.gain.linearRampToValueAtTime(0, now + 1);
-            osc1.connect(gain1);
-            gain1.connect(masterGain);
-            osc1.start(now);
-            osc1.stop(now + 1);
-            
-            // 第二段：低沉的轰鸣
-            const osc2 = audioCtx.createOscillator();
-            const gain2 = audioCtx.createGain();
-            osc2.type = 'sine';
-            osc2.frequency.value = 45;
-            gain2.gain.setValueAtTime(0, now + 0.5);
-            gain2.gain.linearRampToValueAtTime(0.25, now + 1);
-            gain2.gain.linearRampToValueAtTime(0, now + 2.5);
-            osc2.connect(gain2);
-            gain2.connect(masterGain);
-            osc2.start(now);
-            osc2.stop(now + 2.5);
-            
-            // 噪音层
-            const bufferSize = audioCtx.sampleRate * 2;
-            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-            const data = buffer.getChannelData(0);
-            for (let i = 0; i < bufferSize; i++) {
-                data[i] = (Math.random() * 2 - 1) * 0.5;
-            }
-            const noise = audioCtx.createBufferSource();
-            noise.buffer = buffer;
-            const filter = audioCtx.createBiquadFilter();
-            filter.type = 'lowpass';
-            filter.frequency.value = 500;
-            const gain3 = audioCtx.createGain();
-            gain3.gain.setValueAtTime(0, now + 0.5);
-            gain3.gain.linearRampToValueAtTime(0.15, now + 1);
-            gain3.gain.linearRampToValueAtTime(0, now + 2.5);
-            noise.connect(filter);
-            filter.connect(gain3);
-            gain3.connect(masterGain);
-            noise.start(now);
-            noise.stop(now + 2.5);
-        }
-        
-        // 字幕触发音效
-        function playHorrorChime() {
-            if (!audioCtx) return;
-            const now = audioCtx.currentTime;
-            
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(300, now);
-            osc.frequency.linearRampToValueAtTime(150, now + 0.8);
-            gain.gain.setValueAtTime(0.08, now);
-            gain.gain.linearRampToValueAtTime(0, now + 1);
-            osc.connect(gain);
-            gain.connect(masterGain);
-            osc.start(now);
-            osc.stop(now + 1);
-        }
-        
-        // ========== Horror text triggers - 原有的保留
-        const horrorTriggers = {
-            10: '都下地狱吧',
-            20: '你不该作弊',
-            30: '无处可逃',
-            40: '作弊就要下地狱',
-            50: '黑暗将吞噬一切',
-            60: '偷偷撇一眼',
-            70: '道德在哭喊',
-            80: '永世沉沦',
-            90: '你不该作弊',
-            100: '欢迎来到地狱',
-            120: '作弊就要下地狱',
-            140: '道德在哭喊',
-            160: '黑暗将吞噬一切',
-            180: '都下地狱吧',
-            200: '欢迎来到地狱',
-            250: '无处可逃',
-            300: '永世沉沦'
-        };
-        let triggeredMessages = new Set();
-        
-        // 随机环绕字幕池 - 按时间间隔循环
-        const rotatingMessages = [
-            '都下地狱吧',
-            '无处可逃',
-            '黑暗将吞噬一切',
-            '永世沉沦',
-            '欢迎来到地狱',
-            '你不该作弊',
-            '作弊就要下地狱',
-            '偷偷撇一眼',
-            '道德在哭喊'
-        ];
-        let lastRotatingFrame = 0;
-        
-        // Player
+        // 玩家（蓝精灵）
         const player = {
-            x: 150,
-            y: groundY - 120,
-            width: 80,
-            height: 120,
-            velocityY: 0,
-            isJumping: false,
-            canDoubleJump: true,
-            isDucking: false,
-            jumpForce: -18,
-            gravity: 0.8
+            x: 80,
+            y: 400,
+            width: 40,
+            height: 50,
+            vy: 0,
+            jumping: false,
+            ducking: false
         };
         
-        // Game objects
+        const groundY = 420;
+        const gravity = 0.8;
+        const jumpForce = -15;
+        
+        // 障碍物和道具
         let obstacles = [];
         let collectibles = [];
         let particles = [];
-        let fogLayers = [];
-        let trees = [];
-        let groundCracks = [];
+        let clouds = [];
         
-        // Initialize background elements
-        function initBackground() {
-            trees = [];
-            for (let i = 0; i < 8; i++) {
-                trees.push({
-                    x: i * 200 + Math.random() * 100,
-                    height: 150 + Math.random() * 100,
-                    branches: Math.floor(3 + Math.random() * 4)
-                });
-            }
-            
-            groundCracks = [];
-            for (let i = 0; i < 15; i++) {
-                groundCracks.push({
-                    x: i * 100 + Math.random() * 80,
-                    width: 30 + Math.random() * 50,
-                    glow: Math.random()
-                });
-            }
-            
-            fogLayers = [
-                { y: 0, speed: 0.5, opacity: 0.3 },
-                { y: 100, speed: 0.8, opacity: 0.2 },
-                { y: 200, speed: 0.3, opacity: 0.15 }
-            ];
+        // 消息系统
+        let currentMessage = '';
+        let messageTimer = 0;
+        
+        const messages = [
+            '真棒！继续加油！',
+            '蓝精灵好厉害！',
+            '精灵村为你骄傲！',
+            '继续收集蓝莓！',
+            '你是最棒的！',
+            '快乐向前冲！',
+            '精灵的力量！',
+            '森林守护者！',
+            '友谊万岁！',
+            '勇敢的蓝精灵！'
+        ];
+        
+        const scoreTriggers = {
+            10: '太棒了！',
+            30: '继续加油！',
+            50: '你真厉害！',
+            80: '精灵英雄！',
+            100: '蓝精灵传奇！',
+            150: '无人能敌！',
+            200: '精灵王！',
+            300: '传说中的蓝精灵！'
+        };
+        
+        // 设置画布尺寸
+        function resizeCanvas() {
+            const container = document.getElementById('gameContainer');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
         }
         
-        // Draw the horror character 马浩然
-        function drawCharacter() {
-            const px = player.x;
-            const py = player.y;
-            const duckingOffset = player.isDucking ? 40 : 0;
-            const h = player.height - duckingOffset;
-            
-            ctx.save();
-            
-            // Create horror skin gradient
-            const skinGrad = ctx.createRadialGradient(px + 40, py + 30, 0, px + 40, py + 50, 80);
-            skinGrad.addColorStop(0, '#2a4a3a');
-            skinGrad.addColorStop(0.5, '#1a3a2a');
-            skinGrad.addColorStop(0.8, '#1a2a2a');
-            skinGrad.addColorStop(1, '#0a1515');
-            
-            // Draw body/clothes (bottom part)
-            if (!player.isDucking) {
-                ctx.fillStyle = '#1a3a3a';
-                ctx.fillRect(px + 15, py + 80, 50, 40);
-                
-                // Collar detail
-                ctx.fillStyle = '#2a4a4a';
-                ctx.fillRect(px + 20, py + 80, 40, 5);
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        
+        // 初始化音频
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
             }
+        }
+        
+        // 播放跳跃音效
+        function playJumpSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.frequency.setValueAtTime(400, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(600, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.2);
+        }
+        
+        // 播放收集音效
+        function playCollectSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(800, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.1);
+            gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.15);
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.15);
+        }
+        
+        // 播放碰撞音效
+        function playHitSound() {
+            if (!audioCtx) return;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(200, audioCtx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.3);
+            gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            osc.start(audioCtx.currentTime);
+            osc.stop(audioCtx.currentTime + 0.3);
+        }
+        
+        // 绘制蓝精灵
+        function drawSmurf(x, y, ducking) {
+            const h = ducking ? 30 : 50;
+            const yOffset = ducking ? 20 : 0;
             
-            // Neck
-            ctx.fillStyle = '#1a3a2a';
-            ctx.fillRect(px + 30, py + 65, 20, 20);
+            // 身体（蓝色）
+            ctx.fillStyle = '#1E90FF';
+            ctx.fillRect(x + 5, y + yOffset + 15, 30, ducking ? 20 : 35);
             
-            // Head base
-            ctx.fillStyle = skinGrad;
+            // 头部
+            ctx.fillStyle = '#1E90FF';
             ctx.beginPath();
-            ctx.ellipse(px + 40, py + 40, 38, 42, 0, 0, Math.PI * 2);
+            ctx.arc(x + 20, y + yOffset + 10, 15, 0, Math.PI * 2);
             ctx.fill();
             
-            // Green overlay on face
-            ctx.fillStyle = 'rgba(40, 80, 60, 0.4)';
+            // 脸部（肤色）
+            ctx.fillStyle = '#FFE4C4';
             ctx.beginPath();
-            ctx.ellipse(px + 40, py + 35, 35, 38, 0, 0, Math.PI * 2);
+            ctx.arc(x + 20, y + yOffset + 14, 10, 0, Math.PI * 2);
             ctx.fill();
             
-            // Hair - short black hair
-            ctx.fillStyle = '#0a0a0a';
+            // 帽子（白色精灵帽）
+            ctx.fillStyle = '#FFFFFF';
             ctx.beginPath();
-            ctx.ellipse(px + 40, py + 10, 36, 18, 0, Math.PI, 0);
+            ctx.moveTo(x + 5, y + yOffset + 5);
+            ctx.lineTo(x + 20, y + yOffset - 15);
+            ctx.lineTo(x + 35, y + yOffset + 5);
+            ctx.closePath();
             ctx.fill();
-            ctx.fillRect(px + 5, py + 5, 70, 15);
             
-            // Hair texture
-            for (let i = 0; i < 8; i++) {
-                ctx.fillStyle = '#151515';
-                ctx.fillRect(px + 8 + i * 9, py + 2, 4, 12);
-            }
+            // 眼睛
+            ctx.fillStyle = '#000';
+            ctx.fillRect(x + 15, y + yOffset + 10, 3, 4);
+            ctx.fillRect(x + 24, y + yOffset + 10, 3, 4);
             
-            // Eyebrows (faint)
-            ctx.strokeStyle = '#2a3a2a';
+            // 眼白
+            ctx.fillStyle = '#FFF';
+            ctx.fillRect(x + 16, y + yOffset + 11, 1, 2);
+            ctx.fillRect(x + 25, y + yOffset + 11, 1, 2);
+            
+            // 鼻子
+            ctx.fillStyle = '#FFB6C1';
+            ctx.beginPath();
+            ctx.arc(x + 20, y + yOffset + 16, 3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 笑容
+            ctx.strokeStyle = '#FF6B6B';
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(px + 18, py + 28);
-            ctx.quadraticCurveTo(px + 28, py + 24, px + 35, py + 28);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(px + 45, py + 28);
-            ctx.quadraticCurveTo(px + 52, py + 24, px + 62, py + 28);
+            ctx.arc(x + 20, y + yOffset + 16, 5, 0.2, Math.PI - 0.2);
             ctx.stroke();
             
-            // Closed eyes - squeezed shut with creepy smile
-            ctx.fillStyle = '#0a1a15';
-            ctx.beginPath();
-            ctx.moveTo(px + 15, py + 38);
-            ctx.quadraticCurveTo(px + 25, py + 32, px + 35, py + 38);
-            ctx.quadraticCurveTo(px + 30, py + 42, px + 15, py + 38);
-            ctx.fill();
-            
-            ctx.beginPath();
-            ctx.moveTo(px + 45, py + 38);
-            ctx.quadraticCurveTo(px + 55, py + 32, px + 65, py + 38);
-            ctx.quadraticCurveTo(px + 55, py + 42, px + 45, py + 38);
-            ctx.fill();
-            
-            // Eye wrinkles
-            ctx.strokeStyle = '#3a5a4a';
-            ctx.lineWidth = 1;
-            for (let i = 0; i < 3; i++) {
-                ctx.beginPath();
-                ctx.moveTo(px + 18 + i * 3, py + 35 - i * 2);
-                ctx.lineTo(px + 22 + i * 3, py + 33 - i * 2);
-                ctx.stroke();
-                ctx.beginPath();
-                ctx.moveTo(px + 58 - i * 3, py + 35 - i * 2);
-                ctx.lineTo(px + 54 - i * 3, py + 33 - i * 2);
-                ctx.stroke();
+            // 腿
+            ctx.fillStyle = '#1E90FF';
+            if (!ducking) {
+                const legOffset = Math.sin(tick * 0.3) * 3;
+                ctx.fillRect(x + 8, y + 50, 8, 5 + legOffset);
+                ctx.fillRect(x + 24, y + 50, 8, 5 - legOffset);
             }
-            
-            // Nose - green tinted
-            ctx.fillStyle = '#2a4a3a';
-            ctx.beginPath();
-            ctx.moveTo(px + 35, py + 45);
-            ctx.lineTo(px + 40, py + 55);
-            ctx.lineTo(px + 45, py + 45);
-            ctx.fill();
-            
-            // Distorted mouth - creepy wide smile
-            ctx.fillStyle = '#1a0a0a';
-            ctx.beginPath();
-            ctx.moveTo(px + 5, py + 55);
-            ctx.quadraticCurveTo(px + 40, py + 45, px + 75, py + 55);
-            ctx.quadraticCurveTo(px + 40, py + 75, px + 5, py + 55);
-            ctx.fill();
-            
-            // Inside of mouth
-            ctx.fillStyle = '#2a0505';
-            ctx.beginPath();
-            ctx.ellipse(px + 40, py + 60, 25, 12, 0, 0, Math.PI);
-            ctx.fill();
-            
-            // THE LONG RED TONGUE
-            const tongueLength = player.isDucking ? 60 : 100;
-            const tongueGrad = ctx.createLinearGradient(px + 40, py + 65, px + 40, py + 65 + tongueLength);
-            tongueGrad.addColorStop(0, '#8b0000');
-            tongueGrad.addColorStop(0.3, '#a01010');
-            tongueGrad.addColorStop(0.6, '#6b0000');
-            tongueGrad.addColorStop(1, '#4a0000');
-            
-            // Tongue body
-            ctx.fillStyle = tongueGrad;
-            ctx.beginPath();
-            ctx.moveTo(px + 25, py + 65);
-            ctx.quadraticCurveTo(px + 40, py + 60, px + 55, py + 65);
-            ctx.quadraticCurveTo(px + 60, py + 90, px + 55, py + 65 + tongueLength * 0.7);
-            ctx.quadraticCurveTo(px + 40, py + 70 + tongueLength, px + 25, py + 65 + tongueLength * 0.7);
-            ctx.quadraticCurveTo(px + 20, py + 90, px + 25, py + 65);
-            ctx.fill();
-            
-            // Tongue black outline
-            ctx.strokeStyle = '#000';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.moveTo(px + 25, py + 65);
-            ctx.quadraticCurveTo(px + 40, py + 60, px + 55, py + 65);
-            ctx.stroke();
-            
-            // Tongue texture/spots
-            ctx.fillStyle = 'rgba(150, 0, 0, 0.5)';
-            for (let i = 0; i < 6; i++) {
-                ctx.beginPath();
-                ctx.ellipse(px + 35 + Math.random() * 10, py + 80 + i * 12, 6, 4, 0.3, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            
-            // Ear (left side visible)
-            ctx.fillStyle = '#2a4a3a';
-            ctx.beginPath();
-            ctx.ellipse(px + 5, py + 40, 8, 12, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#1a3a2a';
-            ctx.beginPath();
-            ctx.ellipse(px + 6, py + 40, 4, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Noise/grain effect on skin
-            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
-            for (let i = 0; i < 50; i++) {
-                ctx.fillRect(px + Math.random() * 80, py + Math.random() * 80, 2, 2);
-            }
-            
-            ctx.restore();
         }
         
-        // Draw hell environment
-        function drawEnvironment() {
-            // Sky gradient - dark red
-            const skyGrad = ctx.createLinearGradient(0, 0, 0, groundY);
-            skyGrad.addColorStop(0, '#0a0000');
-            skyGrad.addColorStop(0.3, '#1a0505');
-            skyGrad.addColorStop(0.6, '#2a0808');
-            skyGrad.addColorStop(1, '#1a0a0a');
-            ctx.fillStyle = skyGrad;
-            ctx.fillRect(0, 0, canvas.width, groundY);
+        // 绘制蘑菇障碍物
+        function drawMushroom(x, y, w, h) {
+            // 蘑菇柄
+            ctx.fillStyle = '#F5DEB3';
+            ctx.fillRect(x + w * 0.3, y + h * 0.5, w * 0.4, h * 0.5);
             
-            // Distant mountains
-            ctx.fillStyle = '#150505';
+            // 蘑菇帽（红色带白点）
+            ctx.fillStyle = '#FF6347';
             ctx.beginPath();
-            ctx.moveTo(0, groundY - 100);
-            for (let i = 0; i < canvas.width; i += 50) {
-                ctx.lineTo(i, groundY - 100 - Math.sin(i * 0.01 + frameCount * 0.001) * 30 - Math.random() * 10);
-            }
-            ctx.lineTo(canvas.width, groundY);
-            ctx.lineTo(0, groundY);
+            ctx.ellipse(x + w / 2, y + h * 0.5, w / 2, h * 0.5, 0, Math.PI, 0);
             ctx.fill();
             
-            // Dead trees in background
-            trees.forEach((tree, i) => {
-                const tx = (tree.x - frameCount * 0.5) % (canvas.width + 200) - 100;
-                drawDeadTree(tx, groundY - 50, tree.height, tree.branches);
-            });
+            // 白点
+            ctx.fillStyle = '#FFF';
+            ctx.beginPath();
+            ctx.arc(x + w * 0.3, y + h * 0.35, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(x + w * 0.7, y + h * 0.4, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // 绘制花朵障碍物
+        function drawFlower(x, y, w, h) {
+            // 茎
+            ctx.fillStyle = '#228B22';
+            ctx.fillRect(x + w / 2 - 2, y + h * 0.4, 4, h * 0.6);
             
-            // Ground - lava stone
-            const groundGrad = ctx.createLinearGradient(0, groundY, 0, canvas.height);
-            groundGrad.addColorStop(0, '#2a1010');
-            groundGrad.addColorStop(0.3, '#1a0808');
-            groundGrad.addColorStop(1, '#0a0505');
-            ctx.fillStyle = groundGrad;
-            ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
-            
-            // Ground surface stones
-            ctx.fillStyle = '#1a0a0a';
-            for (let i = 0; i < canvas.width; i += 30) {
-                const offset = (i + frameCount * 0.5) % canvas.width;
+            // 花瓣
+            ctx.fillStyle = '#FF69B4';
+            for (let i = 0; i < 5; i++) {
+                const angle = (i / 5) * Math.PI * 2;
+                const px = x + w / 2 + Math.cos(angle) * 10;
+                const py = y + h * 0.2 + Math.sin(angle) * 10;
                 ctx.beginPath();
-                ctx.ellipse(offset, groundY + 5, 20, 8, 0, 0, Math.PI * 2);
+                ctx.arc(px, py, 6, 0, Math.PI * 2);
                 ctx.fill();
             }
             
-            // Ground cracks with blood glow
-            groundCracks.forEach(crack => {
-                const cx = (crack.x - frameCount * gameSpeed * 0.3) % (canvas.width + 100);
-                ctx.strokeStyle = `rgba(139, 0, 0, ${0.3 + crack.glow * 0.4})`;
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.moveTo(cx, groundY);
-                ctx.lineTo(cx + crack.width * 0.3, groundY + 20);
-                ctx.lineTo(cx + crack.width * 0.5, groundY + 40);
-                ctx.lineTo(cx + crack.width, groundY + 60);
-                ctx.stroke();
-                
-                // Blood glow
-                ctx.shadowColor = '#8b0000';
-                ctx.shadowBlur = 10;
-                ctx.fillStyle = `rgba(139, 0, 0, ${0.2 + crack.glow * 0.3})`;
-                ctx.fillRect(cx - 2, groundY, crack.width + 4, 5);
-                ctx.shadowBlur = 0;
-            });
+            // 花心
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(x + w / 2, y + h * 0.2, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // 绘制蝴蝶
+        function drawButterfly(x, y, w, h) {
+            const wingPhase = Math.sin(tick * 0.2) * 0.3;
             
-            // Floating black fog layers
-            fogLayers.forEach(fog => {
-                const fogX = (frameCount * fog.speed) % (canvas.width + 400) - 200;
-                ctx.fillStyle = `rgba(10, 10, 15, ${fog.opacity})`;
-                for (let i = 0; i < 5; i++) {
-                    ctx.beginPath();
-                    ctx.ellipse(fogX + i * 250, fog.y, 200, 40, 0, 0, Math.PI * 2);
-                    ctx.fill();
-                }
-            });
+            // 身体
+            ctx.fillStyle = '#000';
+            ctx.fillRect(x + w / 2 - 2, y, 4, h);
             
-            // Overall fog overlay
-            ctx.fillStyle = 'rgba(5, 5, 10, 0.2)';
+            // 翅膀
+            ctx.fillStyle = '#FF69B4';
+            ctx.beginPath();
+            ctx.ellipse(x + w * 0.25, y + h / 2, 8, 12 * (1 + wingPhase), 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(x + w * 0.75, y + h / 2, 8, 12 * (1 - wingPhase), 0, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 翅膀斑点
+            ctx.fillStyle = '#FFB6C1';
+            ctx.beginPath();
+            ctx.arc(x + w * 0.25, y + h / 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(x + w * 0.75, y + h / 2, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // 绘制蓝莓（收集物）
+        function drawBlueberry(x, y, size) {
+            ctx.fillStyle = '#4169E1';
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 高光
+            ctx.fillStyle = '#87CEEB';
+            ctx.beginPath();
+            ctx.arc(x - size * 0.3, y - size * 0.3, size * 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 顶部小点
+            ctx.fillStyle = '#191970';
+            ctx.beginPath();
+            ctx.arc(x, y - size, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // 绘制云朵
+        function drawCloud(x, y, size) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.beginPath();
+            ctx.arc(x, y, size, 0, Math.PI * 2);
+            ctx.arc(x + size, y - size * 0.5, size * 0.8, 0, Math.PI * 2);
+            ctx.arc(x + size * 2, y, size * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+        }
+        
+        // 绘制森林背景
+        function drawBackground() {
+            // 天空渐变
+            const skyGradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            skyGradient.addColorStop(0, '#87CEEB');
+            skyGradient.addColorStop(0.5, '#98FB98');
+            skyGradient.addColorStop(1, '#228B22');
+            ctx.fillStyle = skyGradient;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
-        }
-        
-        // Draw dead/burning tree
-        function drawDeadTree(x, y, height, branches) {
-            ctx.strokeStyle = '#1a0a0a';
-            ctx.lineWidth = 8;
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x, y - height);
-            ctx.stroke();
             
-            ctx.strokeStyle = '#150808';
-            ctx.lineWidth = 4;
-            for (let i = 0; i < branches; i++) {
-                const by = y - height * 0.3 - i * (height * 0.15);
-                const dir = i % 2 === 0 ? 1 : -1;
+            // 太阳
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(canvas.width - 80, 60, 40, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFA500';
+            ctx.beginPath();
+            ctx.arc(canvas.width - 80, 60, 30, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // 云朵
+            clouds.forEach(cloud => {
+                drawCloud(cloud.x, cloud.y, cloud.size);
+            });
+            
+            // 远景树木
+            for (let i = 0; i < 10; i++) {
+                const tx = (i * 150 - tick * speed * 0.3) % (canvas.width + 150);
+                ctx.fillStyle = '#228B22';
                 ctx.beginPath();
-                ctx.moveTo(x, by);
-                ctx.quadraticCurveTo(x + dir * 30, by - 20, x + dir * 50, by - 10 - Math.random() * 20);
-                ctx.stroke();
+                ctx.moveTo(tx, groundY - 80);
+                ctx.lineTo(tx + 30, groundY - 20);
+                ctx.lineTo(tx - 30, groundY - 20);
+                ctx.closePath();
+                ctx.fill();
+                
+                // 树干
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(tx - 8, groundY - 25, 16, 25);
             }
             
-            // Barely visible leaves/branches
-            ctx.fillStyle = '#0a0505';
-            for (let i = 0; i < 5; i++) {
+            // 地面
+            ctx.fillStyle = '#90EE90';
+            ctx.fillRect(0, groundY + 10, canvas.width, canvas.height - groundY);
+            
+            // 草地纹理
+            ctx.fillStyle = '#228B22';
+            for (let i = 0; i < 50; i++) {
+                const gx = (i * 25 - tick * speed) % canvas.width;
+                ctx.fillRect(gx, groundY + 10, 15, 3);
+            }
+            
+            // 小花装饰
+            for (let i = 0; i < 20; i++) {
+                const fx = (i * 60 - tick * speed * 0.5) % canvas.width;
+                ctx.fillStyle = i % 3 === 0 ? '#FF69B4' : i % 3 === 1 ? '#FFD700' : '#FFFFFF';
                 ctx.beginPath();
-                ctx.ellipse(x + (Math.random() - 0.5) * 40, y - height + Math.random() * 30, 5, 3, 0, 0, Math.PI * 2);
+                ctx.arc(fx, groundY + 20, 4, 0, Math.PI * 2);
                 ctx.fill();
             }
         }
         
-        // Spawn obstacles
+        // 初始化游戏
+        function init() {
+            score = 0;
+            tick = 0;
+            speed = 4;
+            player.y = groundY;
+            player.vy = 0;
+            player.jumping = false;
+            player.ducking = false;
+            obstacles = [];
+            collectibles = [];
+            particles = [];
+            currentMessage = '';
+            messageTimer = 0;
+            
+            // 初始化云朵
+            clouds = [];
+            for (let i = 0; i < 5; i++) {
+                clouds.push({
+                    x: i * 250,
+                    y: 50 + Math.random() * 100,
+                    size: 20 + Math.random() * 30
+                });
+            }
+        }
+        
+        // 生成障碍物
         function spawnObstacle() {
-            const types = ['spike', 'cactus', 'ghost', 'bird'];
-            const type = types[Math.floor(Math.random() * types.length)];
-            
-            let obs = {
-                type,
+            const type = Math.floor(Math.random() * 3);
+            const obstacle = {
                 x: canvas.width + 50,
-                passed: false
+                y: groundY,
+                width: 40,
+                height: 50,
+                type: type
             };
             
-            switch(type) {
-                case 'spike':
-                    obs.y = groundY - 80;
-                    obs.width = 40;
-                    obs.height = 80;
-                    break;
-                case 'cactus':
-                    obs.y = groundY - 60;
-                    obs.width = 50;
-                    obs.height = 60;
-                    break;
-                case 'ghost':
-                    obs.y = groundY - 150 - Math.random() * 50;
-                    obs.width = 60;
-                    obs.height = 80;
-                    obs.floatOffset = Math.random() * Math.PI * 2;
-                    break;
-                case 'bird':
-                    obs.y = player.isDucking ? groundY - 60 : groundY - 120;
-                    obs.width = 70;
-                    obs.height = 40;
-                    obs.wingFrame = 0;
-                    break;
+            if (type === 2) { // 蝴蝶在空中
+                obstacle.y = 250 + Math.random() * 100;
+                obstacle.height = 30;
             }
             
-            obstacles.push(obs);
+            obstacles.push(obstacle);
         }
         
-        // Spawn collectibles
+        // 生成收集物
         function spawnCollectible() {
-            const types = ['fire', 'bone', 'rune'];
-            const type = types[Math.floor(Math.random() * types.length)];
-            
-            const obs = {
-                type,
+            collectibles.push({
                 x: canvas.width + 50,
-                y: groundY - 80 - Math.random() * 100,
-                width: 30,
-                height: 30,
-                glow: 0
-            };
-            
-            collectibles.push(obs);
-        }
-        
-        // Draw obstacles
-        function drawObstacles() {
-            obstacles.forEach(obs => {
-                switch(obs.type) {
-                    case 'spike':
-                        drawSpike(obs);
-                        break;
-                    case 'cactus':
-                        drawCactus(obs);
-                        break;
-                    case 'ghost':
-                        drawGhost(obs);
-                        break;
-                    case 'bird':
-                        drawBird(obs);
-                        break;
-                }
+                y: 200 + Math.random() * 150,
+                size: 10
             });
         }
         
-        function drawSpike(obs) {
-            ctx.fillStyle = '#2a1a1a';
-            ctx.beginPath();
-            ctx.moveTo(obs.x, obs.y + obs.height);
-            ctx.lineTo(obs.x + obs.width / 2, obs.y);
-            ctx.lineTo(obs.x + obs.width, obs.y + obs.height);
-            ctx.closePath();
-            ctx.fill();
-            
-            // Spikes detail
-            ctx.fillStyle = '#1a0a0a';
-            ctx.beginPath();
-            ctx.moveTo(obs.x + 5, obs.y + obs.height);
-            ctx.lineTo(obs.x + obs.width / 2, obs.y + 10);
-            ctx.lineTo(obs.x + obs.width / 2 + 5, obs.y + obs.height);
-            ctx.closePath();
-            ctx.fill();
-            
-            // Red glow at base
-            ctx.shadowColor = '#8b0000';
-            ctx.shadowBlur = 15;
-            ctx.fillStyle = 'rgba(139, 0, 0, 0.3)';
-            ctx.fillRect(obs.x, obs.y + obs.height - 5, obs.width, 5);
-            ctx.shadowBlur = 0;
-        }
-        
-        function drawCactus(obs) {
-            // Main body
-            ctx.fillStyle = '#3a1a1a';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.width / 2, obs.y + obs.height / 2, obs.width / 2, obs.height / 2, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Blood drips
-            ctx.fillStyle = '#5a0000';
-            for (let i = 0; i < 5; i++) {
-                ctx.beginPath();
-                ctx.ellipse(obs.x + 10 + i * 8, obs.y + obs.height + 5 + Math.sin(frameCount * 0.1 + i) * 3, 3, 8, 0, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            
-            // Mutated spikes
-            ctx.strokeStyle = '#2a0a0a';
-            ctx.lineWidth = 2;
-            for (let i = 0; i < 8; i++) {
-                const angle = (i / 8) * Math.PI * 2;
-                ctx.beginPath();
-                ctx.moveTo(obs.x + obs.width / 2, obs.y + obs.height / 2);
-                ctx.lineTo(
-                    obs.x + obs.width / 2 + Math.cos(angle) * (obs.width / 2 + 15),
-                    obs.y + obs.height / 2 + Math.sin(angle) * (obs.height / 2 + 15)
-                );
-                ctx.stroke();
+        // 添加粒子效果
+        function addParticles(x, y, color, count) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 8,
+                    vy: (Math.random() - 0.5) * 8,
+                    life: 30,
+                    color: color
+                });
             }
         }
         
-        function drawGhost(obs) {
-            const floatY = Math.sin(frameCount * 0.05 + obs.floatOffset) * 10;
-            
-            ctx.fillStyle = 'rgba(30, 40, 50, 0.8)';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.width / 2, obs.y + floatY + obs.height / 2, obs.width / 2, obs.height / 2, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Ghostly trail
-            ctx.fillStyle = 'rgba(30, 40, 50, 0.3)';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.width / 2, obs.y + floatY + obs.height / 2 + 20, obs.width / 3, obs.height / 3, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Eyes
-            ctx.fillStyle = '#8b0000';
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.width / 3, obs.y + floatY + obs.height / 3, 5, 8, 0, 0, Math.PI * 2);
-            ctx.ellipse(obs.x + obs.width * 2 / 3, obs.y + floatY + obs.height / 3, 5, 8, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Eerie glow
-            ctx.shadowColor = '#3d5c3d';
-            ctx.shadowBlur = 20;
-            ctx.strokeStyle = 'rgba(61, 92, 61, 0.3)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.width / 2, obs.y + floatY + obs.height / 2, obs.width / 2 + 5, obs.height / 2 + 5, 0, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.shadowBlur = 0;
+        // 碰撞检测
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y - rect1.height < rect2.y &&
+                   rect1.y > rect2.y - rect2.height;
         }
         
-        function drawBird(obs) {
-            const wingY = Math.sin(frameCount * 0.3) * 10;
-            
-            ctx.fillStyle = '#1a0a0a';
-            // Body
-            ctx.beginPath();
-            ctx.ellipse(obs.x + obs.width / 2, obs.y + obs.height / 2, obs.width / 2, obs.height / 2, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Wings
-            ctx.beginPath();
-            ctx.moveTo(obs.x + 20, obs.y + 20);
-            ctx.quadraticCurveTo(obs.x - 10, obs.y - 20 + wingY, obs.x - 20, obs.y + 10 + wingY);
-            ctx.quadraticCurveTo(obs.x, obs.y + 20, obs.x + 20, obs.y + 20);
-            ctx.fill();
-            
-            ctx.beginPath();
-            ctx.moveTo(obs.x + obs.width - 20, obs.y + 20);
-            ctx.quadraticCurveTo(obs.x + obs.width + 10, obs.y - 20 - wingY, obs.x + obs.width + 20, obs.y + 10 - wingY);
-            ctx.quadraticCurveTo(obs.x + obs.width, obs.y + 20, obs.x + obs.width - 20, obs.y + 20);
-            ctx.fill();
-            
-            // Evil eyes
-            ctx.fillStyle = '#ff0000';
-            ctx.beginPath();
-            ctx.arc(obs.x + 25, obs.y + 18, 4, 0, Math.PI * 2);
-            ctx.arc(obs.x + 45, obs.y + 18, 4, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        
-        // Draw collectibles
-        function drawCollectibles() {
-            collectibles.forEach(c => {
-                c.glow = (c.glow + 0.05) % (Math.PI * 2);
-                const glowIntensity = 0.5 + Math.sin(c.glow) * 0.3;
-                
-                switch(c.type) {
-                    case 'fire':
-                        drawGhostFire(c, glowIntensity);
-                        break;
-                    case 'bone':
-                        drawBone(c, glowIntensity);
-                        break;
-                    case 'rune':
-                        drawRune(c, glowIntensity);
-                        break;
-                }
-            });
-        }
-        
-        function drawGhostFire(c, glow) {
-            ctx.shadowColor = '#3d5c3d';
-            ctx.shadowBlur = 20 * glow;
-            
-            // Fire base
-            ctx.fillStyle = `rgba(61, 92, 61, ${0.6 + glow * 0.4})`;
-            ctx.beginPath();
-            ctx.ellipse(c.x + 15, c.y + 20, 12, 15, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Inner flame
-            ctx.fillStyle = `rgba(100, 150, 100, ${0.8 * glow})`;
-            ctx.beginPath();
-            ctx.ellipse(c.x + 15, c.y + 18, 6, 10, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            // Bright center
-            ctx.fillStyle = `rgba(200, 255, 200, ${0.9 * glow})`;
-            ctx.beginPath();
-            ctx.ellipse(c.x + 15, c.y + 15, 3, 5, 0, 0, Math.PI * 2);
-            ctx.fill();
-            
-            ctx.shadowBlur = 0;
-        }
-        
-        function drawBone(c, glow) {
-            ctx.shadowColor = '#aaa';
-            ctx.shadowBlur = 15 * glow;
-            
-            ctx.strokeStyle = `rgba(200, 200, 200, ${0.6 + glow * 0.4})`;
-            ctx.lineWidth = 6;
-            ctx.lineCap = 'round';
-            
-            // Bone shape
-            ctx.beginPath();
-            ctx.moveTo(c.x + 5, c.y + 20);
-            ctx.lineTo(c.x + 25, c.y + 10);
-            ctx.stroke();
-            
-            // Joints
-            ctx.fillStyle = `rgba(180, 180, 180, ${0.6 + glow * 0.4})`;
-            ctx.beginPath();
-            ctx.arc(c.x + 5, c.y + 20, 5, 0, Math.PI * 2);
-            ctx.arc(c.x + 25, c.y + 10, 5, 0, Math.PI * 2);
-            ctx.fill();
-            
-            ctx.shadowBlur = 0;
-        }
-        
-        function drawRune(c, glow) {
-            ctx.shadowColor = '#8b0000';
-            ctx.shadowBlur = 20 * glow;
-            
-            ctx.fillStyle = `rgba(139, 0, 0, ${0.5 + glow * 0.5})`;
-            ctx.font = '24px serif';
-            ctx.fillText('☠', c.x + 5, c.y + 25);
-            
-            // Additional rune symbols
-            ctx.fillStyle = `rgba(100, 0, 0, ${0.3 + glow * 0.3})`;
-            ctx.font = '16px serif';
-            ctx.fillText('✧', c.x, c.y + 10);
-            ctx.fillText('✧', c.x + 25, c.y + 30);
-            
-            ctx.shadowBlur = 0;
-        }
-        
-        // Check collisions
-        function checkCollisions() {
-            const playerBox = {
-                x: player.x + 10,
-                y: player.y + (player.isDucking ? 40 : 0),
-                width: player.width - 20,
-                height: player.height - (player.isDucking ? 60 : 20)
-            };
-            
-            // Obstacle collisions
-            for (let obs of obstacles) {
-                let obsBox = { x: obs.x, y: obs.y, width: obs.width, height: obs.height };
-                
-                if (obs.type === 'ghost') {
-                    obsBox.y += Math.sin(frameCount * 0.05 + obs.floatOffset) * 10;
-                }
-                if (obs.type === 'bird') {
-                    obsBox.y = obs.y + Math.sin(frameCount * 0.3) * 10;
-                }
-                
-                if (playerBox.x < obsBox.x + obsBox.width &&
-                    playerBox.x + playerBox.width > obsBox.x &&
-                    playerBox.y < obsBox.y + obsBox.height &&
-                    playerBox.y + playerBox.height > obsBox.y) {
-                    return true;
-                }
-            }
-            
-            // Collectible collisions
-            for (let i = collectibles.length - 1; i >= 0; i--) {
-                const c = collectibles[i];
-                if (playerBox.x < c.x + c.width &&
-                    playerBox.x + playerBox.width > c.x &&
-                    playerBox.y < c.y + c.height &&
-                    playerBox.y + playerBox.height > c.y) {
-                    
-                    // Add particles
-                    for (let j = 0; j < 10; j++) {
-                        particles.push({
-                            x: c.x + 15,
-                            y: c.y + 15,
-                            vx: (Math.random() - 0.5) * 5,
-                            vy: (Math.random() - 0.5) * 5,
-                            life: 30,
-                            color: c.type === 'fire' ? '#3d5c3d' : c.type === 'bone' ? '#aaa' : '#8b0000'
-                        });
-                    }
-                    
-                    score += 5;
-                    playCollectSound();
-                    collectibles.splice(i, 1);
-                }
-            }
-            
-            return false;
-        }
-        
-        // Update game state
+        // 更新游戏
         function update() {
-            if (!gameRunning) return;
+            tick++;
             
-            frameCount++;
-            
-            // Update score
-            if (frameCount % 5 === 0) {
+            // 分数增加
+            if (tick % 3 === 0) {
                 score++;
+                scoreElement.textContent = score;
             }
             
-            // Check horror text triggers (分数触发 - 原有保留)
-            for (const [threshold, message] of Object.entries(horrorTriggers)) {
-                if (score >= parseInt(threshold) && !triggeredMessages.has(threshold)) {
-                    triggeredMessages.add(threshold);
-                    showHorrorText(message);
-                }
+            // 速度随分数增加
+            if (tick % 500 === 0 && speed < 10) {
+                speed += 0.5;
             }
             
-            // 随机环绕字幕 (每约 8 秒随机触发一条)
-            if (frameCount - lastRotatingFrame > 480 && Math.random() < 0.02) {
-                lastRotatingFrame = frameCount;
-                const randomMsg = rotatingMessages[Math.floor(Math.random() * rotatingMessages.length)];
-                showHorrorText(randomMsg);
-            }
-            
-            // 随机诡异环境音 (每 5-15 秒随机出现一次)
-            if (frameCount - lastEerieSound > 300 && Math.random() < 0.008) {
-                lastEerieSound = frameCount;
-                playEerieSound();
-            }
-            
-            // Player physics
-            player.velocityY += player.gravity;
-            player.y += player.velocityY;
-            
-            if (player.y >= groundY - player.height) {
-                player.y = groundY - player.height;
-                player.velocityY = 0;
-                player.isJumping = false;
-                player.canDoubleJump = true;
-            }
-            
-            // Spawn obstacles
-            if (frameCount % Math.floor(80 - gameSpeed * 3) === 0) {
+            // 生成障碍物
+            if (tick % Math.max(50, 80 - Math.floor(score / 20)) === 0) {
                 spawnObstacle();
             }
             
-            // Spawn collectibles
-            if (frameCount % 100 === 0 && Math.random() > 0.3) {
+            // 生成收集物
+            if (tick % 40 === 0) {
                 spawnCollectible();
             }
             
-            // Update obstacles
+            // 玩家物理
+            player.vy += gravity;
+            player.y += player.vy;
+            
+            if (player.y > groundY) {
+                player.y = groundY;
+                player.vy = 0;
+                player.jumping = false;
+            }
+            
+            // 更新障碍物
             obstacles.forEach(obs => {
-                obs.x -= gameSpeed;
+                obs.x -= speed;
             });
-            obstacles = obstacles.filter(obs => obs.x > -100);
+            obstacles = obstacles.filter(obs => obs.x + obs.width > -50);
             
-            // Update collectibles
-            collectibles.forEach(c => {
-                c.x -= gameSpeed;
+            // 更新收集物
+            collectibles.forEach(col => {
+                col.x -= speed;
             });
-            collectibles = collectibles.filter(c => c.x > -50);
+            collectibles = collectibles.filter(col => col.x > -50);
             
-            // Update particles
+            // 更新云朵
+            clouds.forEach(cloud => {
+                cloud.x -= speed * 0.2;
+                if (cloud.x < -100) {
+                    cloud.x = canvas.width + 100;
+                    cloud.y = 50 + Math.random() * 100;
+                }
+            });
+            
+            // 更新粒子
             particles.forEach(p => {
                 p.x += p.vx;
                 p.y += p.vy;
@@ -1222,210 +686,197 @@
             });
             particles = particles.filter(p => p.life > 0);
             
-            // Increase difficulty
-            if (frameCount % 500 === 0 && gameSpeed < 15) {
-                gameSpeed += 0.5;
+            // 消息计时
+            if (messageTimer > 0) {
+                messageTimer--;
+                if (messageTimer === 0) {
+                    currentMessage = '';
+                    messageOverlay.innerHTML = '';
+                }
             }
             
-            // Check collisions
-            if (checkCollisions()) {
-                gameOver();
+            // 分数触发消息
+            if (scoreTriggers[score] && messageTimer === 0) {
+                currentMessage = scoreTriggers[score];
+                showMessage(currentMessage);
+            }
+            
+            // 碰撞检测
+            const playerRect = {
+                x: player.x + 5,
+                y: player.y - (player.ducking ? 20 : player.height),
+                width: player.width - 10,
+                height: player.ducking ? 25 : player.height - 10
+            };
+            
+            for (let obs of obstacles) {
+                const obsRect = {
+                    x: obs.x,
+                    y: obs.y - obs.height,
+                    width: obs.width,
+                    height: obs.height
+                };
+                
+                if (checkCollision(playerRect, obsRect)) {
+                    playHitSound();
+                    addParticles(player.x + 20, player.y - 25, '#1E90FF', 20);
+                    gameOver();
+                    return;
+                }
+            }
+            
+            // 收集蓝莓
+            for (let i = collectibles.length - 1; i >= 0; i--) {
+                const col = collectibles[i];
+                const colRect = {
+                    x: col.x - col.size,
+                    y: col.y - col.size,
+                    width: col.size * 2,
+                    height: col.size * 2
+                };
+                
+                if (checkCollision(playerRect, colRect)) {
+                    playCollectSound();
+                    addParticles(col.x, col.y, '#4169E1', 10);
+                    score += 5;
+                    collectibles.splice(i, 1);
+                }
             }
         }
         
-        // Draw particles
-        function drawParticles() {
+        // 显示消息
+        function showMessage(msg) {
+            messageOverlay.innerHTML = `
+                <div class="side-message">${msg}</div>
+                <div class="side-message">${msg}</div>
+            `;
+            messageTimer = 100;
+        }
+        
+        // 游戏结束
+        function gameOver() {
+            gameState = 'over';
+            if (score > bestScore) {
+                bestScore = score;
+                localStorage.setItem('smurfBestScore', bestScore);
+            }
+            finalScoreElement.textContent = score;
+            bestScoreElement.textContent = bestScore;
+            gameOverScreen.style.display = 'flex';
+        }
+        
+        // 渲染
+        function render() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            drawBackground();
+            
+            // 绘制障碍物
+            obstacles.forEach(obs => {
+                if (obs.type === 0) {
+                    drawMushroom(obs.x, obs.y, obs.width, obs.height);
+                } else if (obs.type === 1) {
+                    drawFlower(obs.x, obs.y, obs.width, obs.height);
+                } else {
+                    drawButterfly(obs.x, obs.y, obs.width, obs.height);
+                }
+            });
+            
+            // 绘制收集物
+            collectibles.forEach(col => {
+                drawBlueberry(col.x, col.y, col.size);
+            });
+            
+            // 绘制粒子
             particles.forEach(p => {
                 ctx.fillStyle = p.color;
                 ctx.globalAlpha = p.life / 30;
                 ctx.beginPath();
-                ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
                 ctx.fill();
             });
             ctx.globalAlpha = 1;
+            
+            // 绘制玩家
+            drawSmurf(player.x, player.y, player.ducking);
         }
         
-        // Show horror text
-        function showHorrorText(message) {
-            playHorrorChime();
-            horrorText.innerHTML = '';
-            
-            if (message === '欢迎来到地狱') {
-                // Full screen flash effect
-                ctx.fillStyle = 'rgba(139, 0, 0, 0.5)';
-                ctx.fillRect(0, 0, canvas.width, canvas.height);
+        // 游戏循环
+        function gameLoop() {
+            if (gameState === 'playing') {
+                update();
             }
-            
-            const positions = [
-                { top: '5%', left: '10%' },
-                { top: '5%', right: '10%' },
-                { top: '45%', left: '5%' },
-                { top: '45%', right: '5%' },
-                { bottom: '10%', left: '15%' },
-                { bottom: '10%', right: '15%' },
-                { top: '25%', left: '50%' },
-                { bottom: '25%', right: '50%' }
-            ];
-            
-            for (let i = 0; i < 8; i++) {
-                const el = document.createElement('div');
-                el.className = 'horror-message';
-                const pos = positions[i];
-                Object.assign(el.style, pos);
-                el.textContent = message;
-                el.style.animationDelay = `${i * 0.2}s`;
-                horrorText.appendChild(el);
-            }
-            
-            horrorText.style.opacity = '1';
-            
-            setTimeout(() => {
-                horrorText.style.opacity = '0';
-            }, 3000);
+            render();
+            requestAnimationFrame(gameLoop);
         }
         
-        // Draw UI
-        function drawUI() {
-            // Score
-            ctx.fillStyle = '#8b0000';
-            ctx.font = 'bold 28px "Creepster", cursive';
-            ctx.textAlign = 'right';
-            ctx.shadowColor = '#ff0000';
-            ctx.shadowBlur = 10;
-            ctx.fillText(`分数: ${score}`, canvas.width - 30, 40);
-            ctx.shadowBlur = 0;
-            
-            // High score indicator
-            ctx.fillStyle = '#3d5c3d';
-            ctx.font = '16px "Noto Sans SC", sans-serif';
-            ctx.fillText(`最高: ${highScore}`, canvas.width - 30, 65);
-            
-            ctx.textAlign = 'left';
-        }
-        
-        // Main render loop
-        function render() {
-            ctx.clearRect(0, 0, canvas.width, canvas.height);
-            
-            drawEnvironment();
-            drawCollectibles();
-            drawObstacles();
-            drawCharacter();
-            drawParticles();
-            drawUI();
-            
-            update();
-            
-            if (gameRunning) {
-                requestAnimationFrame(render);
-            }
-        }
-        
-        // Game controls
+        // 跳跃
         function jump() {
-            if (!gameRunning) return;
-            
-            if (player.isDucking) {
-                player.isDucking = false;
-                return;
-            }
-            
-            if (!player.isJumping) {
-                player.velocityY = player.jumpForce;
-                player.isJumping = true;
+            if (!player.jumping) {
+                player.vy = jumpForce;
+                player.jumping = true;
                 playJumpSound();
-            } else if (player.canDoubleJump) {
-                player.velocityY = player.jumpForce * 0.8;
-                player.canDoubleJump = false;
+            } else if (player.vy > -5) {
+                // 二段跳
+                player.vy = jumpForce * 0.7;
                 playJumpSound();
             }
         }
         
-        function duck() {
-            if (!gameRunning || player.isJumping) return;
-            player.isDucking = true;
+        // 开始游戏
+        function startGame() {
+            initAudio();
+            init();
+            gameState = 'playing';
+            startScreen.style.display = 'none';
+            gameOverScreen.style.display = 'none';
         }
         
-        function stopDuck() {
-            player.isDucking = false;
+        // 重新开始
+        function restartGame() {
+            init();
+            gameState = 'playing';
+            gameOverScreen.style.display = 'none';
         }
         
-        // Event listeners
+        // 键盘控制
         document.addEventListener('keydown', (e) => {
-            if (e.code === 'Space') {
-                e.preventDefault();
-                jump();
-            }
-            if (e.code === 'ArrowDown') {
-                e.preventDefault();
-                duck();
+            if (gameState === 'playing') {
+                if (e.code === 'Space') {
+                    e.preventDefault();
+                    jump();
+                } else if (e.code === 'ArrowDown') {
+                    e.preventDefault();
+                    player.ducking = true;
+                }
+            } else if (gameState === 'menu' && e.code === 'Space') {
+                startGame();
             }
         });
         
         document.addEventListener('keyup', (e) => {
             if (e.code === 'ArrowDown') {
-                stopDuck();
+                player.ducking = false;
             }
         });
         
-        canvas.addEventListener('click', () => jump());
+        // 触摸/点击控制
+        canvas.addEventListener('click', () => {
+            if (gameState === 'playing') {
+                jump();
+            }
+        });
+        
         canvas.addEventListener('touchstart', (e) => {
             e.preventDefault();
-            jump();
+            if (gameState === 'playing') {
+                jump();
+            }
         });
         
-        // Start game
-        function startGame() {
-            initAudio();
-            startDrone();
-            
-            score = 0;
-            gameSpeed = 6;
-            frameCount = 0;
-            obstacles = [];
-            collectibles = [];
-            particles = [];
-            triggeredMessages.clear();
-            lastRotatingFrame = 0;
-            
-            player.y = groundY - player.height;
-            player.velocityY = 0;
-            player.isJumping = false;
-            player.canDoubleJump = true;
-            player.isDucking = false;
-            
-            initBackground();
-            
-            startScreen.style.display = 'none';
-            gameOverScreen.style.display = 'none';
-            horrorText.style.opacity = '0';
-            
-            gameRunning = true;
-            render();
-        }
-        
-        // Game over
-        function gameOver() {
-            gameRunning = false;
-            playDeathSound();
-            
-            if (score > highScore) {
-                highScore = score;
-                localStorage.setItem('hellRunnerHighScore', highScore);
-            }
-            
-            document.getElementById('finalScore').textContent = score;
-            document.getElementById('highScore').textContent = highScore;
-            gameOverScreen.style.display = 'flex';
-        }
-        
-        // Button handlers
-        document.getElementById('startBtn').addEventListener('click', startGame);
-        document.getElementById('restartBtn').addEventListener('click', startGame);
-        
-        // Initial draw
-        initBackground();
-        drawEnvironment();
+        // 启动游戏循环
+        bestScoreElement.textContent = bestScore;
+        gameLoop();
     </script>
 </body>
 </html>
