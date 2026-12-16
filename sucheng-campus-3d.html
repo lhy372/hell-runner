@@ -19,7 +19,7 @@
     --shadow:0 18px 50px rgba(0,0,0,.55);
   }
   *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%;overflow:hidden;background:var(--bg);
+  html,body{height:100%;overflow:hidden;background:var(--bg);touch-action:none;
     font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,-apple-system,sans-serif;
     color:var(--text);-webkit-font-smoothing:antialiased}
   canvas{display:block;width:100%;height:100%;outline:none;touch-action:none}
@@ -3014,6 +3014,13 @@ function gotoView(name) {
 }
 
 /* ================== 拾取交互 + 第一人称视角拖动 ================== */
+/* 活跃指针集合：防止系统手势/全屏切换导致 pointerup 丢失后视角拖动卡死 */
+const activePointers = new Set();
+window.addEventListener('pointerdown', e => activePointers.add(e.pointerId), true);
+const _dropActivePointer = e => activePointers.delete(e.pointerId);
+window.addEventListener('pointerup', _dropActivePointer, true);
+window.addEventListener('pointercancel', _dropActivePointer, true);
+
 function setupPicking() {
   raycaster = new THREE.Raycaster();
   pointerNDC = new THREE.Vector2(-10, -10);
@@ -3025,7 +3032,7 @@ function setupPicking() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
   canvas.addEventListener('pointerdown', e => {
-    if (lookId !== null) return;   // 仅第一根画布手指负责环顾，另一根可同时控制摇杆
+    if (lookId !== null && activePointers.has(lookId)) return;   // 仅一根画布手指负责环顾，另一根可同时控制摇杆
     lookId = e.pointerId;
     lx = e.clientX; ly = e.clientY;
     moved = 0;
@@ -3055,7 +3062,53 @@ function setupPicking() {
     if (e.pointerId === lookId) lookId = null;
   });
 
+  /* 全屏切换 / 旋转屏幕 / 失焦时清掉拖动状态，避免指针丢失导致无法再转视角 */
+  const resetLook = () => { lookId = null; };
+  window.addEventListener('blur', resetLook);
+  window.addEventListener('orientationchange', resetLook);
+  document.addEventListener('fullscreenchange', resetLook);
+  document.addEventListener('webkitfullscreenchange', resetLook);
+
+  /* 阻止浏览器把滑动当成页面滚动/下拉刷新 */
+  canvas.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
   canvas.addEventListener('wheel', e => e.preventDefault(), { passive: false });
+
+  /* 极旧 WebView 无 PointerEvent 时，用 Touch 事件兜底转动视角 */
+  if (!window.PointerEvent) {
+    let tid = null, tx = 0, ty = 0, tMoved = 0, tTime = 0;
+    canvas.addEventListener('touchstart', e => {
+      if (tid !== null) return;
+      const t = e.changedTouches[0];
+      tid = t.identifier; tx = t.clientX; ty = t.clientY;
+      tMoved = 0; tTime = performance.now();
+      e.preventDefault();
+    }, { passive: false });
+    canvas.addEventListener('touchmove', e => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier !== tid) continue;
+        const dx = t.clientX - tx, dy = t.clientY - ty;
+        tx = t.clientX; ty = t.clientY;
+        tMoved += Math.abs(dx) + Math.abs(dy);
+        const ld = toLogicalDelta(dx, dy);
+        ctrl.yaw -= ld.x * LOOK_SENS;
+        ctrl.pitch = clamp(ctrl.pitch - ld.y * LOOK_SENS, -1.15, 1.15);
+      }
+      e.preventDefault();
+    }, { passive: false });
+    const tend = e => {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === tid) {
+          tid = null;
+          if (tMoved < 8 && performance.now() - tTime < 500) {
+            handleClick({ clientX: tx, clientY: ty });
+          }
+        }
+      }
+    };
+    canvas.addEventListener('touchend', tend);
+    canvas.addEventListener('touchcancel', () => { tid = null; });
+  }
 }
 
 function handleClick(e) {
@@ -3175,25 +3228,14 @@ async function enterLandscapeGame() {
   if (typeof resetJoystick === 'function') resetJoystick();
 }
 
-/* 页面一打开可直接操作；首次触摸/点击时静默尝试全屏并锁定横屏 */
-function armAutoLandscape() {
-  const once = () => {
-    enterLandscapeGame();
-    window.removeEventListener('pointerdown', once, true);
-    window.removeEventListener('touchstart', once, true);
-  };
-  window.addEventListener('pointerdown', once, true);
-  window.addEventListener('touchstart', once, true);
-  /* 个别浏览器允许直接锁定，先试一次，失败无所谓 */
+function setupUI() {
+  /* 允许时静默锁定系统横屏；不允许则由 CSS 旋转实现默认横屏，且不打断任何触摸 */
   try {
     if (screen.orientation && screen.orientation.lock) {
-      screen.orientation.lock('landscape').catch(() => {});
+      const p = screen.orientation.lock('landscape');
+      if (p && p.catch) p.catch(() => {});
     }
   } catch (err) {}
-}
-
-function setupUI() {
-  armAutoLandscape();
   const fsBtn = document.getElementById('fsBtn');
   if (fsBtn) {
     fsBtn.addEventListener('click', () => {
@@ -3246,7 +3288,7 @@ function setupUI() {
     joy.addEventListener('pointerdown', e => {
       e.preventDefault();
       e.stopPropagation();
-      if (joyId !== null) return;
+      if (joyId !== null && activePointers.has(joyId)) return;
       joyId = e.pointerId;
       try { joy.setPointerCapture(e.pointerId); } catch (err) {}
       applyJoy(e);
@@ -3265,6 +3307,9 @@ function setupUI() {
     joy.addEventListener('pointerup', endJoy);
     joy.addEventListener('pointercancel', endJoy);
     joy.addEventListener('lostpointercapture', endJoy);
+    window.addEventListener('blur', () => { joyId = null; resetJoystick(); });
+    document.addEventListener('fullscreenchange', () => { joyId = null; resetJoystick(); });
+    document.addEventListener('webkitfullscreenchange', () => { joyId = null; resetJoystick(); });
   }
 
   /* 桌面端：WASD / 方向键行走，Shift 快走 */
