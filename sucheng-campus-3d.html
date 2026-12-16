@@ -103,7 +103,9 @@
     backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);
     opacity:0;pointer-events:none;transition:opacity .3s,transform .34s cubic-bezier(.2,.8,.3,1);
   }
-  .card.show{opacity:1;transform:translate(0,-50%);pointer-events:auto}
+  /* 覆盖 #ui > * 的高优先级，保证隐藏时整块不拦截触控，显示后才可点 */
+  #ui > .card{pointer-events:none}
+  #ui > .card.show{pointer-events:auto}
   .card .tag{
     display:inline-block;font-size:10px;letter-spacing:2px;color:var(--gold);
     border:1px solid rgba(226,192,132,.35);border-radius:5px;padding:3px 8px;margin-bottom:12px;
