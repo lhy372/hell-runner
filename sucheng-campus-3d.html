@@ -1590,16 +1590,16 @@ function makeMingde() {
 }
 
 /* ================== A/B/C/D 教学楼组团 ================== */
-/* 每栋 4 层：每层 7 间（6 教室 + 1 办公室）、3 部楼梯；
-   四栋楼之间每层由一条南北向封闭连廊串联（连廊位于楼体中部偏西，与楼梯间对位）。 */
-const TC = { x: -104, zs: [158, 196, 234, 272], w: 80, d: 26, floors: 4, fh: 3.7 };
+/* 每栋 5 层、层高 3.7 m：每层 8 间教室 + 2 间办公室；
+   楼梯间在东端，A/C 楼在北面、B/D 楼在南面，东侧山墙仅楼梯转角处每层设一窗；
+   东西山墙无教室窗；楼间过道每层开放，仅设栏板不封闭。 */
+const TC = { x: -104, zs: [158, 196, 234, 272], w: 80, d: 26, floors: 5, fh: 3.7 };
 
-/* 立面开间序列：7 间房（6 room + 1 office）+ 3 个楼梯间 = 10 开间 */
+/* 立面开间序列：10 个标准开间（教室 / 办公室） */
 function teachBays() {
   const defs = [
-    ['room', 9.3], ['room', 9.3], ['stair', 4.4], ['room', 9.3],
-    ['office', 7.8], ['room', 9.3], ['stair', 4.4], ['room', 9.3],
-    ['stair', 4.4], ['room', 9.3]
+    ['room', 8.0], ['room', 8.0], ['room', 8.0], ['office', 8.0], ['room', 8.0],
+    ['room', 8.0], ['room', 8.0], ['office', 8.0], ['room', 8.0], ['room', 8.0]
   ];
   const total = defs.reduce((s, d) => s + d[1], 0);
   let u = (TC.w - total) / 2;
@@ -1752,7 +1752,7 @@ function teachFacadeCanvas() {
   return { albedo: ac, emissive: ec };
 }
 
-/* 山墙端立面（26m 宽）：与长立面统一的红砖、白腰线与白框窗 */
+/* 山墙端立面（26m 宽）：东西山墙不设教室窗，仅保留红砖、白腰线与白色转角线脚 */
 function teachSideCanvas() {
   const W = 512, H = 768;
   const SW = TC.d, FH = TC.floors * TC.fh;
@@ -1765,7 +1765,7 @@ function teachSideCanvas() {
 
   a.fillStyle = '#a35541';
   a.fillRect(0, 0, W, H);
-  const rows = 118;
+  const rows = 148;
   for (let i = 0; i < rows; i++) {
     const h0 = i * FH / rows, h1 = (i + 1) * FH / rows;
     a.fillStyle = i % 2 ? 'rgba(30,8,2,.055)' : 'rgba(255,225,200,.035)';
@@ -1785,51 +1785,6 @@ function teachSideCanvas() {
     a.fillRect(0, Y(f * TC.fh), W, Y(f * TC.fh - 0.34) - Y(f * TC.fh));
     a.fillStyle = 'rgba(0,0,0,.20)';
     a.fillRect(0, Y(f * TC.fh - 0.34), W, 2.6);
-  }
-
-  /* 每层 4 樘白框大窗 */
-  const n = 4, ww = 2.9, gap = 1.15;
-  const total = n * ww + (n - 1) * gap;
-  for (let f = 0; f < TC.floors; f++) {
-    const f0 = f * TC.fh;
-    const sill = f === 0 ? 1.15 : 0.98;
-    for (let k = 0; k < n; k++) {
-      const u0 = (SW - total) / 2 + k * (ww + gap), u1 = u0 + ww;
-      const h0 = f0 + sill, h1 = h0 + 1.75;
-      const t = 0.16;
-      a.fillStyle = '#f2ebde';
-      a.fillRect(X(u0 - t), Y(h1 + t), X(u1 + t) - X(u0 - t), Y(h0 - t) - Y(h1 + t));
-      a.fillStyle = 'rgba(0,0,0,.20)';
-      a.fillRect(X(u0 - t), Y(h0 - t) + 1, X(u1 + t) - X(u0 - t), 3);
-      const gx = X(u0), gy = Y(h1), gw = X(u1) - X(u0), gh = Y(h0) - Y(h1);
-      const gg = a.createLinearGradient(gx, gy, gx + gw * 0.45, gy + gh);
-      gg.addColorStop(0, '#9dbcd3');
-      gg.addColorStop(0.36, '#405a6d');
-      gg.addColorStop(1, '#1c2731');
-      a.fillStyle = gg;
-      a.fillRect(gx, gy, gw, gh);
-      a.fillStyle = 'rgba(214,238,255,.17)';
-      a.beginPath();
-      a.moveTo(gx, gy); a.lineTo(gx + gw * 0.42, gy);
-      a.lineTo(gx + gw * 0.10, gy + gh); a.lineTo(gx, gy + gh);
-      a.closePath(); a.fill();
-      const mw = 3.4;
-      a.fillStyle = 'rgba(244,238,226,.94)';
-      a.fillRect(gx + gw / 2 - mw / 2, gy, mw, gh);
-      a.fillRect(gx, gy + gh * 0.36, gw, mw);
-      const lit = Math.random() < 0.72;
-      const ge = e.createLinearGradient(gx, gy, gx, gy + gh);
-      if (lit) {
-        ge.addColorStop(0, '#ffe7bd'); ge.addColorStop(0.55, '#ffd293'); ge.addColorStop(1, '#e8a961');
-      } else {
-        ge.addColorStop(0, '#3d2c1a'); ge.addColorStop(1, '#1f150b');
-      }
-      e.fillStyle = ge;
-      e.fillRect(gx, gy, gw, gh);
-      e.fillStyle = 'rgba(28,14,0,.62)';
-      e.fillRect(gx + gw / 2 - mw / 2, gy, mw, gh);
-      e.fillRect(gx, gy + gh * 0.36, gw, mw);
-    }
   }
 
   /* 两端白色转角线脚 */
@@ -1879,18 +1834,25 @@ function teachFacadeMaterial() {
 
 function makeTeachComplex(infos) {
   const W = TC.w, D = TC.d, H = TC.floors * TC.fh;
-  const bays = teachBays();
-  const stairBays = bays.filter(b => b.t === 'stair');
-  const corrDx = stairBays[0].c - W / 2;      // 中部偏西，连廊与楼梯间对位
+  const corrDx = -6;                          // 楼间过道位置（偏西）
   const corrX = TC.x + corrDx;
   const frontMat = teachFacadeMaterial();
   const sideMat = teachSideMaterial();
   const roofMat = new THREE.MeshStandardMaterial({ color: 0x5b6660, roughness: 0.88 });
+  const towerBrick = new THREE.MeshStandardMaterial({ color: 0xa35541, roughness: 0.93 });
+  const towerEmit = new THREE.MeshStandardMaterial({
+    color: 0x2f4354, roughness: 0.25, metalness: 0.35,
+    emissive: 0xffce8c, emissiveIntensity: 0
+  });
+  towerEmit.userData.glowScale = 0.6;
+  windowMats.push(towerEmit);
 
   /* ---------- 四栋主体 ---------- */
+  /* 楼梯间位置：A(idx3)、C(idx1) 在北面；B(idx2)、D(idx0) 在南面 */
   TC.zs.forEach((z, idx) => {
     const g = new THREE.Group();
     g.position.set(TC.x, 0, z);
+    const stairSouth = idx === 0 || idx === 2;
 
     const body = new THREE.Mesh(
       new THREE.BoxGeometry(W, H, D),
@@ -1915,7 +1877,7 @@ function makeTeachComplex(infos) {
     /* 台基 */
     g.add(box(W + 1.8, 0.8, D + 1.8, MATS.whiteWarm, 0, 0.4, 0));
 
-    /* 入口：白色门套 + 玻璃门 + 雨棚 + 台阶（与连廊/楼梯间对位） */
+    /* 入口：白色门套 + 玻璃门 + 雨棚 + 台阶 */
     g.add(box(3.4, 2.4, 0.18, MATS.glass, corrDx, 2.0, D / 2 + 0.93));
     [-1, 1].forEach(s => {
       g.add(box(0.34, 2.9, 0.34, MATS.white, corrDx + s * 1.85, 2.25, D / 2 + 1.02));
@@ -1926,14 +1888,23 @@ function makeTeachComplex(infos) {
       g.add(box(6.6, 0.18, 0.55, MATS.whiteWarm, corrDx, 0.09 + i * 0.18, D / 2 + 1.25 + i * 0.5));
     }
 
-    /* 3 部楼梯间的白色竖向线脚（加强立体感） */
-    stairBays.forEach(b => {
-      [b.u0 + 0.15 - W / 2, b.u1 - 0.15 - W / 2].forEach(lx => {
-        [-1, 1].forEach(s => {
-          g.add(box(0.42, H - 0.1, 0.34, MATS.whiteWarm, lx, H / 2, s * (D / 2 + 0.16)));
-        });
-      });
-    });
+    /* 楼梯间：位于东端北面（A/C）或南面（B/D），东面转角处每层设一樘采光窗 */
+    const stW = 5.4, stD = 1.3, stH = H + 0.45;
+    const stX = W / 2 - stW / 2 + 0.12;
+    const stZ = stairSouth ? (D / 2 + stD / 2 - 0.1) : -(D / 2 + stD / 2 - 0.1);
+    g.add(box(stW, stH, stD, towerBrick, stX, stH / 2, stZ));
+    g.add(box(stW + 0.45, 0.38, stD + 0.45, MATS.white, stX, stH + 0.19, stZ));
+    const stFaceX = W / 2 + 0.14;
+    for (let f = 0; f < TC.floors; f++) {
+      const wy = f * TC.fh + TC.fh * 0.6;
+      g.add(box(0.12, 1.62, 1.06, MATS.white, stFaceX, wy, stZ));
+      g.add(box(0.14, 1.3, 0.78, towerEmit, stFaceX + 0.03, wy, stZ));
+      /* 外露楼梯梯跑暗示（朝外一侧） */
+      if (f < TC.floors - 1) {
+        const slabZ = stZ + (stairSouth ? 1 : -1) * (stD / 2 + 0.02);
+        g.add(box(stW - 0.9, 0.2, 0.16, MATS.whiteWarm, stX, f * TC.fh + TC.fh * 0.55, slabZ));
+      }
+    }
 
     g.userData.info = infos[idx];
     pickables.push(g);
@@ -1941,16 +1912,10 @@ function makeTeachComplex(infos) {
     addBlock(TC.x, z, W, D, 4);
   });
 
-  /* ---------- 逐层连廊（3 道楼间空隙 × 4 层） ---------- */
+  /* ---------- 逐层开敞过道（3 道楼间空隙 × 5 层，无玻璃封闭） ---------- */
   const corr = new THREE.Group();
   corr.position.set(corrX, 0, 0);
   const cw = 6.6;
-  const cGlass = new THREE.MeshStandardMaterial({
-    color: 0x2f4354, roughness: 0.18, metalness: 0.5,
-    emissive: 0xffce8c, emissiveIntensity: 0
-  });
-  cGlass.userData.glowScale = 0.55;
-  windowMats.push(cGlass);
 
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const z0 = TC.zs[i] + D / 2;
@@ -1962,24 +1927,24 @@ function makeTeachComplex(infos) {
       const y0 = f * TC.fh;
       corr.add(box(cw, 0.32, len, MATS.white, 0, y0 + 0.16, zc));
       [-1, 1].forEach(s => {
-        /* 栏板 + 玻璃 + 竖梃 */
-        corr.add(box(0.28, 0.92, len, MATS.white, s * (cw / 2 - 0.14), y0 + 0.78, zc));
-        corr.add(box(0.12, 2.46, len, cGlass, s * (cw / 2 - 0.08), y0 + 2.47, zc));
-        for (let k = 0; k <= 4; k++) {
-          corr.add(box(0.16, 2.46, 0.18, MATS.white, s * (cw / 2 - 0.03), y0 + 2.47,
-            zc - len / 2 + 0.25 + k * (len - 0.5) / 4));
-        }
+        /* 开放式栏板 + 压顶扶手（无玻璃、不封闭） */
+        corr.add(box(0.26, 0.84, len, MATS.white, s * (cw / 2 - 0.13), y0 + 0.74, zc));
+        corr.add(box(0.32, 0.12, len, MATS.coping, s * (cw / 2 - 0.13), y0 + 1.22, zc));
       });
     }
+    /* 顶棚 + 四角立柱 */
     corr.add(box(cw + 0.7, 0.34, len + 0.5, roofMat, 0, H + 0.17, zc));
     corr.add(box(cw + 0.3, 0.2, len + 0.2, MATS.coping, 0, H + 0.42, zc));
+    [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
+      corr.add(box(0.3, H, 0.3, MATS.white, sx * (cw / 2 - 0.2), H / 2, zc + sz * (len / 2 - 0.65)));
+    }));
     addBlock(corrX, zc, cw, len, 1);
   }
 
   corr.userData.info = {
-    tag: 'CORRIDOR', title: 'A–D 楼逐层连廊',
-    desc: '每层设一条封闭连廊，位于四栋楼中部偏西、与楼梯间对位，将培菁楼、群英楼、毓秀楼、正谊楼逐层串联；雨雪天不出楼即可在四个年级教学楼之间通行。',
-    m1: '每层 1 条 · 贯通 4 层', m1l: '连廊', m2: '7 间 / 层 · 3 部楼梯', m2l: '单栋标准层'
+    tag: 'CORRIDOR', title: 'A–D 楼逐层开放过道',
+    desc: '每层设一条开敞式过道（仅设栏板扶手，无玻璃封闭），位于四栋楼中部偏西，将培菁楼、群英楼、毓秀楼、正谊楼逐层串联；楼梯间分设于各楼东端北/南侧。',
+    m1: '每层 1 条 · 贯通 5 层', m1l: '过道', m2: '5 层 · 层高 3.7 m', m2l: '单栋标准层'
   };
   pickables.push(corr);
   scene.add(corr);
@@ -2131,6 +2096,8 @@ function makeTrack(cx, cz, L, Wd) {
   const hallX = -(stepN - 1) * stepD - platW - hallW / 2 + 1.5;
   const standFacade = tex(standFacadeCanvas(), 2, 1);
   const facadeMat = new THREE.MeshStandardMaterial({ map: standFacade, roughness: 0.93 });
+  /* 实心砖砌基座：从地面一直填到观礼楼底部，看台下方不再悬空透空 */
+  stand.add(box(hallW + 2.6, platY + 0.04, len - 0.4, brickMat, hallX - 0.4, platY / 2, 0));
   const hall = new THREE.Mesh(
     new THREE.BoxGeometry(hallW, hallH, hallL),
     [facadeMat, brickMat, MATS.whiteWarm, brickMat, brickMat, brickMat]
@@ -3847,14 +3814,14 @@ function buildCampus() {
 
   /* ===== A/B/C/D 教学楼组团（校园中部偏西，逐层连廊串联）===== */
   const teachNames = [
-    { n: '正谊楼（D 楼）', d: '高三年级教学楼，四层，每层 7 间（6 间教室 + 1 间教师办公室），设 3 部楼梯；每层经连廊南接 C 楼。' },
-    { n: '毓秀楼（C 楼）', d: '高二年级教学楼，四层，每层 7 间（含 1 间教师办公室），设 3 部楼梯；每层连廊北接 D 楼、南接 B 楼。' },
-    { n: '群英楼（B 楼）', d: '高一年级教学楼，四层，每层 7 间（含 1 间教师办公室），设 3 部楼梯；每层连廊与 A、C 楼相通。' },
-    { n: '培菁楼（A 楼）', d: '初中部教学楼，四层，每层 7 间（含 1 间教师办公室），设 3 部楼梯；每层连廊北接 B 楼，东临校门内广场。' }
+    { n: '正谊楼（D 楼）', d: '高三年级教学楼，五层、层高约 3.7 m，每层 8 间教室 + 2 间教师办公室；楼梯位于楼体北面，东侧山墙不设教室窗，东面楼梯转角每层设一樘采光窗；每层经开放过道南接 C 楼。' },
+    { n: '毓秀楼（C 楼）', d: '高二年级教学楼，五层、层高约 3.7 m，每层 8 间教室 + 2 间教师办公室；楼梯位于楼体北面，东侧山墙不设教室窗，东面楼梯转角每层设一樘采光窗；每层开放过道北接 D 楼、南接 B 楼。' },
+    { n: '群英楼（B 楼）', d: '高一年级教学楼，五层、层高约 3.7 m，每层 8 间教室 + 2 间教师办公室；楼梯位于楼体南面，东侧山墙不设教室窗，东面楼梯转角每层设一樘采光窗；每层开放过道与 A、C 楼相通。' },
+    { n: '培菁楼（A 楼）', d: '初中部教学楼，五层、层高约 3.7 m，每层 8 间教室 + 2 间教师办公室；楼梯位于楼体北面，东侧山墙不设教室窗，东面楼梯转角每层设一樘采光窗；每层开放过道北接 B 楼，东临校门内广场。' }
   ];
   makeTeachComplex(teachNames.map(t => ({
     tag: 'TEACHING', title: t.n, desc: t.d,
-    m1: '80 × 26 m', m1l: '建筑尺寸', m2: '4 层 · 每层 7 间', m2l: '规模'
+    m1: '80 × 26 m', m1l: '建筑尺寸', m2: '5 层 · 层高 3.7 m', m2l: '规模'
   })));
 
   /* ===== 求真楼（明德楼南侧，两楼南北对齐）===== */
