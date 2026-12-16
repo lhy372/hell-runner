@@ -278,6 +278,49 @@
     .card .meta strong{font-size:13.5px}
     .tip{display:none}
   }
+
+  /* ---------- 强制默认横屏：竖屏握持时整页顺时针旋转 90° ---------- */
+  html.force-landscape, html.force-landscape body{overflow:hidden}
+  html.force-landscape body{
+    position:fixed;left:50%;top:50%;
+    width:100vh;height:100vw;
+    transform:translate(-50%,-50%) rotate(90deg);
+    transform-origin:50% 50%;
+  }
+  html.force-landscape #rotHint{display:none !important}
+  html.force-landscape .brand{
+    left:14px;top:10px;padding:6px 12px 6px 7px;gap:8px;border-radius:12px;
+  }
+  html.force-landscape .brand .mark{width:30px;height:30px;font-size:16px;border-radius:8px}
+  html.force-landscape .brand h1{font-size:13px;letter-spacing:1.2px}
+  html.force-landscape .brand p{display:none}
+  html.force-landscape .views{
+    left:auto;right:14px;top:10px;
+    max-width:calc(100vh - 260px);padding:4px;gap:3px;border-radius:11px;
+    overflow-x:auto;scrollbar-width:none;justify-content:flex-end;
+  }
+  html.force-landscape .views::-webkit-scrollbar{display:none}
+  html.force-landscape .v-btn{padding:6px 10px;font-size:11px;letter-spacing:.4px;flex:0 0 auto}
+  html.force-landscape #crosshair{width:18px;height:18px}
+  html.force-landscape #joy{left:20px;bottom:18px;width:128px;height:128px}
+  html.force-landscape #joyKnob{width:52px;height:52px;margin:-26px 0 0 -26px}
+  html.force-landscape .timebar{
+    left:auto;right:16px;bottom:12px;max-width:none;
+    padding:6px 10px;gap:8px;border-radius:12px;
+  }
+  html.force-landscape #timeRange{width:96px;flex:0 0 96px;min-width:0}
+  html.force-landscape .time-track{flex:none;gap:6px}
+  html.force-landscape .time-label{min-width:36px;font-size:10.5px}
+  html.force-landscape .card{
+    left:auto;right:16px;top:50%;bottom:auto;width:258px;max-width:44vh;
+    transform:translate(26px,-50%);padding:14px 16px;border-radius:14px;
+  }
+  html.force-landscape .card.show{transform:translate(0,-50%)}
+  html.force-landscape .card h2{font-size:16px;margin-bottom:6px}
+  html.force-landscape .card p{font-size:11.5px;line-height:1.7}
+  html.force-landscape .card .meta{margin-top:10px;padding-top:10px;gap:14px}
+  html.force-landscape .card .meta strong{font-size:13.5px}
+  html.force-landscape .tip{display:none}
 </style>
 </head>
 <body>
@@ -418,6 +461,38 @@ let halo = null;
 let selectedObj = null;
 let pointerNDC = null;
 let timeT = 0.46;
+
+/* ================== 默认横屏（竖屏握持时整页旋转 90°） ================== */
+function isTouchLikeDevice() {
+  return (navigator.maxTouchPoints || 0) > 0 ||
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+}
+function forcedLandscape() {
+  return document.documentElement.classList.contains('force-landscape');
+}
+function syncOrientationMode() {
+  const force = isTouchLikeDevice() && window.innerHeight > window.innerWidth;
+  document.documentElement.classList.toggle('force-landscape', force);
+  return force;
+}
+function logicalViewSize() {
+  return forcedLandscape()
+    ? { w: window.innerHeight, h: window.innerWidth }
+    : { w: window.innerWidth, h: window.innerHeight };
+}
+function toLogicalDelta(dx, dy) {
+  /* 整页顺时针旋转 90° 后：视口向下 = 画面向右，视口向左 = 画面向下 */
+  return forcedLandscape() ? { x: dy, y: -dx } : { x: dx, y: dy };
+}
+function resizeView() {
+  syncOrientationMode();
+  const s = logicalViewSize();
+  if (camera) {
+    camera.aspect = s.w / s.h;
+    camera.updateProjectionMatrix();
+  }
+  if (renderer) renderer.setSize(s.w, s.h, false);
+}
 
 /* ================== 小工具 ================== */
 let _seed = 20240918;
@@ -2965,8 +3040,9 @@ function setupPicking() {
     lx = e.clientX; ly = e.clientY;
     moved += Math.abs(dx) + Math.abs(dy);
     /* 手指/鼠标向右拖 → 视线向右转；向上拖 → 视线向上看（同向，不反向） */
-    ctrl.yaw -= dx * LOOK_SENS;
-    ctrl.pitch = clamp(ctrl.pitch - dy * LOOK_SENS, -1.15, 1.15);
+    const ld = toLogicalDelta(dx, dy);
+    ctrl.yaw -= ld.x * LOOK_SENS;
+    ctrl.pitch = clamp(ctrl.pitch - ld.y * LOOK_SENS, -1.15, 1.15);
   });
 
   const endLook = e => {
@@ -2984,8 +3060,17 @@ function setupPicking() {
 
 function handleClick(e) {
   const rect = renderer.domElement.getBoundingClientRect();
-  pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-  pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  if (forcedLandscape()) {
+    /* 整页旋转 90° 时，把视口坐标换算回旋转后的画布逻辑坐标 */
+    const cX = rect.left + rect.width / 2, cY = rect.top + rect.height / 2;
+    const lx = cX + (e.clientY - cY);
+    const ly = cY - (e.clientX - cX);
+    pointerNDC.x = ((lx - (cX - rect.height / 2)) / rect.height) * 2 - 1;
+    pointerNDC.y = -((ly - (cY - rect.width / 2)) / rect.width) * 2 + 1;
+  } else {
+    pointerNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    pointerNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  }
 
   raycaster.setFromCamera(pointerNDC, camera);
 
@@ -3150,6 +3235,8 @@ function setupUI() {
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const maxR = Math.max(20, (r.width - knob.offsetWidth) / 2 - 2);
       let dx = e.clientX - cx, dy = e.clientY - cy;
+      const ld = toLogicalDelta(dx, dy);
+      dx = ld.x; dy = ld.y;
       const len = Math.hypot(dx, dy);
       if (len > maxR) { dx = dx / len * maxR; dy = dy / len * maxR; }
       ctrl.joyX = dx / maxR;
@@ -3194,11 +3281,8 @@ function setupUI() {
   window.addEventListener('keyup', e => ctrl.keys.delete(e.code));
   window.addEventListener('blur', () => { ctrl.keys.clear(); resetJoystick(); });
 
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+  window.addEventListener('resize', resizeView);
+  window.addEventListener('orientationchange', () => setTimeout(resizeView, 150));
 
   document.getElementById('timeRange').value = Math.round(timeT * 1000);
 }
@@ -3966,7 +4050,9 @@ function build() {
     canvas, antialias: true, powerPreference: 'high-performance'
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  syncOrientationMode();
+  const vs0 = logicalViewSize();
+  renderer.setSize(vs0.w, vs0.h, false);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -3976,7 +4062,7 @@ function build() {
   scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xc2d6e6, 1500, 3400);
 
-  camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.15, 7000);
+  camera = new THREE.PerspectiveCamera(62, vs0.w / vs0.h, 0.15, 7000);
   camera.rotation.order = 'YXZ';
 
   /* 灯光 */
@@ -4032,11 +4118,7 @@ function build() {
     });
   }
 
-  window.addEventListener('resize', () => {
-    camera.aspect = window.innerWidth / window.innerHeight;
-    camera.updateProjectionMatrix();
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  });
+  resizeView();
 
   /* 预热：先渲染一帧生成阴影贴图，再强制重编译材质，
      确保所有材质都绑定了阴影采样链路 */
