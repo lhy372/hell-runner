@@ -2255,83 +2255,215 @@ function treeRow(x1, z1, x2, z2, n, jitter, s) {
   }
 }
 
+/* 树皮纹理（0 普通 / 1 银杏 / 2 梧桐） */
+function barkTexture(kind) {
+  const [c, x] = cv(96, 192);
+  if (kind === 2) {
+    /* 梧桐：灰绿底色 + 浅米色/橄榄色斑驳块 */
+    x.fillStyle = '#8c8675'; x.fillRect(0, 0, 96, 192);
+    const cols = ['#afa994', '#777162', '#9e9783', '#68655a', '#bdb7a3', '#847e6d'];
+    for (let i = 0; i < 90; i++) {
+      x.fillStyle = cols[i % cols.length];
+      x.globalAlpha = 0.5 + rnd() * 0.4;
+      x.beginPath();
+      x.ellipse(rnd() * 96, rnd() * 192, 5 + rnd() * 11, 8 + rnd() * 20, rnd() * 3, 0, 6.2832);
+      x.fill();
+    }
+    x.globalAlpha = 1;
+    x.strokeStyle = 'rgba(50,46,38,.32)'; x.lineWidth = 1.5;
+    for (let i = 0; i < 8; i++) {
+      let px = rnd() * 96, py = rnd() * 20;
+      x.beginPath(); x.moveTo(px, py);
+      for (let k = 0; k < 6; k++) { px += (rnd() - 0.5) * 10; py += 28; x.lineTo(px, py); }
+      x.stroke();
+    }
+  } else if (kind === 1) {
+    /* 银杏：灰褐树皮，纵裂细纹 */
+    x.fillStyle = '#6b6256'; x.fillRect(0, 0, 96, 192);
+    x.strokeStyle = 'rgba(38,32,26,.36)'; x.lineWidth = 2;
+    for (let i = 0; i < 14; i++) {
+      const px = rnd() * 96;
+      x.beginPath(); x.moveTo(px, 0); x.lineTo(px + (rnd() - 0.5) * 10, 192); x.stroke();
+    }
+    x.fillStyle = 'rgba(164,154,134,.20)';
+    for (let i = 0; i < 30; i++) x.fillRect(rnd() * 96, rnd() * 192, 3, 12);
+  } else {
+    x.fillStyle = '#57412f'; x.fillRect(0, 0, 96, 192);
+    x.fillStyle = 'rgba(28,20,12,.34)';
+    for (let i = 0; i < 26; i++) x.fillRect(rnd() * 96, rnd() * 192, 3, 14 + rnd() * 20);
+    x.fillStyle = 'rgba(142,116,88,.16)';
+    for (let i = 0; i < 16; i++) x.fillRect(rnd() * 96, rnd() * 192, 5, 18);
+  }
+  return c;
+}
+
 function buildTrees() {
   const n = treeSpots.length;
   if (!n) return;
 
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 1, 6);
-  trunkGeo.translate(0, 0.5, 0);
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
-  {
-    const pa = crownGeo.attributes.position;
+  /* 树冠改为平滑着色，避免低模棱角 */
+  MATS.crown.flatShading = false;
+  MATS.crown.roughness = 0.9;
+  MATS.crown.needsUpdate = true;
+
+  const trunkMats = [
+    new THREE.MeshStandardMaterial({ map: tex(barkTexture(0), 1, 1), roughness: 1 }),
+    new THREE.MeshStandardMaterial({ map: tex(barkTexture(1), 1, 1), roughness: 0.96 }),
+    new THREE.MeshStandardMaterial({ map: tex(barkTexture(2), 1, 1), roughness: 0.96 })
+  ];
+
+  /* 树冠球体：按位置噪声微变形，得到蓬松自然的冠形 */
+  function makeCrownGeo(detail) {
+    const g = detail >= 2 ? new THREE.SphereGeometry(1, 14, 10) : new THREE.SphereGeometry(1, 8, 6);
+    const pa = g.attributes.position;
     for (let i = 0; i < pa.count; i++) {
       const vx = pa.getX(i), vy = pa.getY(i), vz = pa.getZ(i);
-      const k = 1 + Math.sin(vx * 4.7 + vy * 6.3 + vz * 3.1) * 0.11 + Math.sin(vy * 9.1) * 0.06;
+      const k = 1 + 0.10 * Math.sin(vx * 3.7 + vy * 5.1 + vz * 4.3) + 0.045 * Math.sin(vy * 8.4 + vx * 2.6);
       pa.setXYZ(i, vx * k, vy * k, vz * k);
     }
-    crownGeo.computeVertexNormals();
+    g.computeVertexNormals();
+    return g;
   }
+  const trunkGeo = new THREE.CylinderGeometry(0.2, 0.42, 1, 7);
+  trunkGeo.translate(0, 0.5, 0);
+  const branchGeo = new THREE.CylinderGeometry(0.06, 0.16, 1, 5);
+  branchGeo.translate(0, 0.5, 0);
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, MATS.trunk, n);
-  const crowns = new THREE.InstancedMesh(crownGeo, MATS.crown, n * 2);
-  trunks.castShadow = true; trunks.receiveShadow = true;
-  crowns.castShadow = true; crowns.receiveShadow = true;
-
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const p = new THREE.Vector3();
-  const sc = new THREE.Vector3();
-  const col = new THREE.Color();
-
-  let ci = 0;
+  /* 校内近景用精细冠，校外远景用简化冠，兼顾效果与性能 */
+  const near = [], far = [];
   for (let i = 0; i < n; i++) {
     const t = treeSpots[i];
-    const ty = t.t || 0;   // 0 普通 / 1 银杏 / 2 梧桐
-    const hgt = (ty === 2 ? rr(11.8, 14.6) : ty === 1 ? rr(8.4, 11.4) : rr(8.6, 13.4)) * t.s;
-    const trunkH = hgt * (ty === 2 ? 0.42 : 0.47);
-    const cr = hgt * (ty === 2 ? 0.27 : ty === 1 ? 0.27 : 0.285);
-
-    p.set(t.x, 0, t.z);
-    sc.set(1, trunkH, 1);
-    q.identity();
-    m.compose(p, q, sc);
-    trunks.setMatrixAt(i, m);
-
-    /* 主冠 */
-    p.set(t.x, trunkH + cr * 0.80, t.z);
-    sc.set(cr * rr(0.9, 1.1), cr * rr(0.95, 1.15), cr * rr(0.9, 1.1));
-    e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
-    q.setFromEuler(e);
-    m.compose(p, q, sc);
-    crowns.setMatrixAt(ci, m);
-    if (ty === 1) col.setHSL(0.128 + rr(-0.010, 0.010), rr(0.66, 0.80), rr(0.45, 0.52));
-    else if (ty === 2) col.setHSL(0.270 + rr(-0.018, 0.018), rr(0.46, 0.58), rr(0.195, 0.250));
-    else col.setHSL(0.272 + rr(-0.026, 0.026), rr(0.36, 0.52), rr(0.165, 0.235));
-    col.convertSRGBToLinear();
-    crowns.setColorAt(ci, col);
-    ci++;
-
-    /* 副冠 */
-    p.set(t.x + rr(-1.1, 1.1), trunkH + cr * 1.45, t.z + rr(-1.1, 1.1));
-    sc.set(cr * rr(0.55, 0.75), cr * rr(0.55, 0.8), cr * rr(0.55, 0.75));
-    e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
-    q.setFromEuler(e);
-    m.compose(p, q, sc);
-    crowns.setMatrixAt(ci, m);
-    if (ty === 1) col.setHSL(0.134 + rr(-0.010, 0.010), rr(0.68, 0.82), rr(0.48, 0.55));
-    else if (ty === 2) col.setHSL(0.276 + rr(-0.018, 0.018), rr(0.48, 0.60), rr(0.215, 0.268));
-    else col.setHSL(0.280 + rr(-0.024, 0.024), rr(0.38, 0.54), rr(0.185, 0.255));
-    col.convertSRGBToLinear();
-    crowns.setColorAt(ci, col);
-    ci++;
+    if (t.x > -216 && t.x < 300 && t.z > -134 && t.z < 332) near.push(t); else far.push(t);
   }
 
-  crowns.instanceMatrix.needsUpdate = true;
-  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+  function buildTier(list, detail) {
+    if (!list.length) return;
+    const D = detail >= 2;
+    const lobesByType = D ? [3, 5, 5] : [2, 4, 4];
+    const branchesByType = D ? [2, 3, 3] : [0, 2, 2];
+    const crownGeo = makeCrownGeo(detail);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    const p = new THREE.Vector3(), sc = new THREE.Vector3();
+    const col = new THREE.Color(), up = new THREE.Vector3(0, 1, 0), dir = new THREE.Vector3();
 
-  scene.add(trunks);
-  scene.add(crowns);
+    for (let ty = 0; ty < 3; ty++) {
+      const trees = list.filter(t => (t.t || 0) === ty);
+      if (!trees.length) continue;
+      const nt = trees.length;
+      const trunks = new THREE.InstancedMesh(trunkGeo, trunkMats[ty], nt);
+      const nb = branchesByType[ty];
+      const branches = nb > 0 ? new THREE.InstancedMesh(branchGeo, trunkMats[ty], nt * nb) : null;
+      const crowns = new THREE.InstancedMesh(crownGeo, MATS.crown, nt * lobesByType[ty]);
+      trunks.castShadow = trunks.receiveShadow = true;
+      /* 树冠投射地面阴影但自身不接收阴影，避免细碎阴影把冠面切成硬边"多边形" */
+      crowns.castShadow = true; crowns.receiveShadow = false;
+      trunks.frustumCulled = false;
+      crowns.frustumCulled = false;
+      if (branches) { branches.castShadow = true; branches.frustumCulled = false; }
+
+      let ci = 0, bi = 0;
+      for (let i = 0; i < nt; i++) {
+        const t = trees[i];
+        let hgt, trunkH, cr, thick;
+        if (ty === 2) {
+          /* 梧桐（法桐）：高大、主干粗壮、树冠宽阔舒展 */
+          hgt = rr(15.0, 18.2) * t.s;
+          trunkH = hgt * rr(0.38, 0.44);
+          cr = hgt * rr(0.22, 0.25);
+          thick = rr(1.25, 1.55);
+        } else if (ty === 1) {
+          /* 银杏：挺拔、窄冠、金黄层叠 */
+          hgt = rr(10.2, 13.2) * t.s;
+          trunkH = hgt * rr(0.34, 0.40);
+          cr = hgt * rr(0.17, 0.20);
+          thick = rr(0.72, 0.9);
+        } else {
+          /* 普通常绿乔木：圆整树冠 */
+          hgt = rr(8.8, 12.4) * t.s;
+          trunkH = hgt * rr(0.42, 0.48);
+          cr = hgt * rr(0.25, 0.29);
+          thick = rr(0.9, 1.12);
+        }
+
+        /* 树干 */
+        p.set(t.x, 0, t.z);
+        q.identity();
+        sc.set(thick, trunkH, thick);
+        m.compose(p, q, sc);
+        trunks.setMatrixAt(i, m);
+
+        /* 分枝 */
+        if (branches && nb > 0) {
+          for (let b = 0; b < nb; b++) {
+            const az = (b / nb) * Math.PI * 2 + rr(-0.5, 0.5);
+            const tilt = ty === 2 ? rr(0.55, 0.9) : rr(0.35, 0.6);
+            dir.set(Math.cos(az) * Math.sin(tilt), Math.cos(tilt), Math.sin(az) * Math.sin(tilt));
+            q.setFromUnitVectors(up, dir);
+            const blen = ty === 2 ? cr * rr(0.95, 1.35) : cr * rr(0.8, 1.05);
+            p.set(t.x, trunkH * rr(0.72, 0.92), t.z);
+            sc.set(thick * 0.85, blen, thick * 0.85);
+            m.compose(p, q, sc);
+            branches.setMatrixAt(bi++, m);
+          }
+        }
+
+        /* 多叶团树冠 */
+        const nL = lobesByType[ty];
+        for (let l = 0; l < nL; l++) {
+          let ox = 0, oy = 0, oz = 0, sx = 1, sy = 1, sz = 1, shade = 1;
+          if (ty === 1) {
+            /* 银杏：自下而上逐层收窄的塔形/椭圆冠 */
+            if (l === 0) { oy = trunkH + cr * 0.55; sx = 1.0; sy = 0.85; sz = 1.0; shade = 0.94; }
+            else if (l === 1) { const a = rr(0, 6.28); ox = Math.cos(a) * cr * 0.55; oz = Math.sin(a) * cr * 0.55; oy = trunkH + cr * 1.25; sx = 0.8; sy = 0.85; sz = 0.8; }
+            else if (l === 2) { const a = rr(0, 6.28); ox = Math.cos(a) * cr * 0.5; oz = Math.sin(a) * cr * 0.5; oy = trunkH + cr * 1.95; sx = 0.74; sy = 0.8; sz = 0.74; shade = 1.04; }
+            else if (l === 3) { oy = trunkH + cr * 2.65; sx = 0.62; sy = 0.72; sz = 0.62; shade = 1.1; }
+            else { oy = trunkH + cr * 3.15; sx = 0.42; sy = 0.55; sz = 0.42; shade = 1.16; }
+          } else if (ty === 2) {
+            /* 梧桐：主冠 + 四周舒展的大枝团 */
+            if (l === 0) { oy = trunkH + cr * 0.72; sx = 1.05; sy = 0.82; sz = 1.05; }
+            else {
+              const a = (l / (nL - 1)) * Math.PI * 2 + rr(-0.35, 0.35);
+              const rad = cr * (l <= 2 ? 0.62 : 0.5);
+              ox = Math.cos(a) * rad; oz = Math.sin(a) * rad;
+              oy = trunkH + cr * rr(0.95, 1.45);
+              sx = rr(0.62, 0.8); sy = rr(0.55, 0.72); sz = rr(0.62, 0.8);
+              shade = rr(0.92, 1.1);
+            }
+          } else {
+            if (l === 0) { oy = trunkH + cr * 0.75; sx = 1.0; sy = 0.92; sz = 1.0; }
+            else if (l === 1) { const a = rr(0, 6.28); ox = Math.cos(a) * cr * 0.55; oz = Math.sin(a) * cr * 0.55; oy = trunkH + cr * rr(1.0, 1.35); sx = 0.74; sy = 0.7; sz = 0.74; }
+            else { const a = rr(0, 6.28); ox = Math.cos(a) * cr * 0.5; oz = Math.sin(a) * cr * 0.5; oy = trunkH + cr * rr(0.55, 0.85); sx = 0.68; sy = 0.62; sz = 0.68; shade = 0.92; }
+          }
+          const jx = ty === 1 ? rr(-0.15, 0.15) : rr(-0.25, 0.25);
+          const jz = ty === 1 ? rr(-0.15, 0.15) : rr(-0.25, 0.25);
+          p.set(t.x + ox + jx, oy, t.z + oz + jz);
+          sc.set(cr * sx * rr(0.92, 1.08), cr * sy * rr(0.92, 1.08), cr * sz * rr(0.92, 1.08));
+          e.set(rr(0, 0.6), rr(0, 6.28), rr(0, 0.6));
+          q.setFromEuler(e);
+          m.compose(p, q, sc);
+          crowns.setMatrixAt(ci, m);
+          if (ty === 1) col.setHSL(0.118 + rr(-0.012, 0.014), rr(0.74, 0.88), clamp(0.46 * shade, 0.3, 0.6));
+          else if (ty === 2) col.setHSL(0.275 + rr(-0.02, 0.02), rr(0.40, 0.52), clamp(0.215 * shade, 0.14, 0.34));
+          else col.setHSL(0.28 + rr(-0.028, 0.028), rr(0.36, 0.50), clamp(0.195 * shade, 0.12, 0.32));
+          col.convertSRGBToLinear();
+          crowns.setColorAt(ci, col);
+          ci++;
+        }
+      }
+      trunks.instanceMatrix.needsUpdate = true;
+      crowns.instanceMatrix.needsUpdate = true;
+      if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+      scene.add(trunks);
+      scene.add(crowns);
+      if (branches) {
+        branches.count = bi;
+        branches.instanceMatrix.needsUpdate = true;
+        scene.add(branches);
+      }
+    }
+  }
+  buildTier(near, 2);
+  buildTier(far, 1);
 }
 
 /* ================== 围墙 ================== */
@@ -3095,20 +3227,20 @@ function buildGroundAndRoads() {
   roadSeg(660, 0, 20, 1600, 0.08);
 
   /* ---------- 校内道路网（依卫星图） ---------- */
-  /* 北门大道：北门 → 瀚文楼北侧环路 */
-  roadPath([[-6, -114], [-6, -56], [-8, 4], [-10, 46], [-10, 84]], 11, 0.13);
-  /* 瀚文楼北侧环路 */
-  roadPath([[-98, 70], [-64, 82], [-26, 86], [14, 86], [52, 82], [84, 68], [108, 54]], 10, 0.13);
+  /* 北门大道：北门 → 瀚文楼北侧环路（环路整体北移后同步延伸至此） */
+  roadPath([[-6, -114], [-6, -56], [-8, 4], [-10, 46], [-10, 69]], 11, 0.13);
+  /* 瀚文楼北侧环路：整体向北（画面后方）平移约 17 m，与瀚文楼北墙留出前庭空间 */
+  roadPath([[-98, 58], [-70, 66], [-34, 69], [6, 69], [44, 66], [76, 56], [96, 46]], 10, 0.13);
   /* 东支路：环路 → 篮球场 / 田径场看台 */
-  roadPath([[108, 54], [132, 80], [144, 106], [146, 146]], 9, 0.13);
-  roadPath([[110, 52], [120, 24], [128, -8]], 10, 0.13);
+  roadPath([[96, 46], [112, 66], [132, 84], [144, 106], [146, 146]], 9, 0.13);
+  roadPath([[96, 46], [112, 44], [120, 24], [128, -8]], 10, 0.13);
   /* 广场东西两侧纵向道路（红线）：由瀚文楼北环路引下，沿广场两侧直通南侧横路 */
-  roadPath([[-64, 84], [-58, 106], [-52, 132], [-51, 160], [-51, 240], [-51, 302], [-62, 302]], 8, 0.13);
-  roadPath([[84, 70], [68, 84], [58, 98], [53, 116], [51, 134], [51, 240], [51, 296], [58, 296]], 8, 0.13);
+  roadPath([[-66, 64], [-58, 96], [-52, 132], [-51, 160], [-51, 240], [-51, 302], [-62, 302]], 8, 0.13);
+  roadPath([[78, 62], [66, 86], [58, 98], [53, 116], [51, 134], [51, 240], [51, 296], [58, 296]], 8, 0.13);
   /* 明德楼与求真楼之间：通向操场的路（向东绕过求真楼东北角接田径场/篮球场支路） */
   roadPath([[51, 207], [82, 207], [104, 207], [117.4, 205], [117.4, 188], [123, 176], [134, 160], [146, 146]], 8, 0.13);
-  /* 西支路：环路 → 思源堂 → ABCD 西侧 */
-  roadPath([[-98, 70], [-130, 82], [-160, 92], [-176, 120], [-180, 190], [-176, 262], [-150, 286], [-92, 292]], 9, 0.13);
+  /* 西支路：环路 → 思源堂 → ABCD 西侧（绕开思源堂东墙后接原线路） */
+  roadPath([[-98, 58], [-100, 76], [-116, 86], [-148, 94], [-176, 120], [-180, 190], [-176, 262], [-150, 286], [-92, 292]], 9, 0.13);
   /* 环校路（校内最外围，沿围墙内侧一圈）：西→北 与 北→东→南 两条 L 形道路 + 西南角圆弧补角 */
   roadPath([[-193, 300], [-193, 100], [-193, -108], [-60, -108], [100, -108], [279, -108]], 9, 0.13);
   roadPath([[279, -108], [279, 100], [279, 300], [100, 300], [-60, 300], [-193, 300]], 9, 0.13);
@@ -3123,6 +3255,7 @@ function buildGroundAndRoads() {
   roadPath([[58, 296], [86, 288], [118, 276], [154, 258], [198, 256], [244, 266], [266, 248], [273, 214], [273, 168]], 8, 0.13);
 
   /* ---------- 建筑前庭铺装 ---------- */
+  addGround(0, 82, 66, 16, pathMat, 0.112);         // 瀚文楼北侧（楼后）店面前庭步行带
   addGround(-148, 88, 78, 12, plazaMat, 0.115);     // 思源堂前
   addGround(0, 146, 96, 14, plazaMat, 0.114);       // 瀚文楼前
   addGround(90, 207, 62, 14, plazaMat, 0.112);      // 明德·求真之间
@@ -3181,6 +3314,332 @@ function buildGroundAndRoads() {
   for (let i = 0; i < 4; i++) {
     treeSpots.push({ x: -104 + i * 22, z: 392, s: rr(0.9, 1.1) });
     treeSpots.push({ x: 40 + i * 22, z: 392, s: rr(0.9, 1.1) });
+  }
+}
+
+/* ================== 瀚文楼北侧（楼后）玻璃立面：图书馆 / 大店 / 学生事务中心 / 小卖部 ================== */
+const _storeMatCache = new Map();
+function storefrontMaterial(kind, wM, hM) {
+  const key = kind + '|' + wM + '|' + hM;
+  if (_storeMatCache.has(key)) return _storeMatCache.get(key);
+  const W = Math.max(280, Math.round(wM * 62));
+  const H = Math.max(170, Math.round(hM * 62));
+  const [ac, a] = cv(W, H);
+  storefrontPaint(kind, a, W, H, false);
+  const [ec, e] = cv(W, H);
+  storefrontPaint(kind, e, W, H, true);
+  const ta = new THREE.CanvasTexture(ac);
+  ta.colorSpace = THREE.SRGBColorSpace; ta.anisotropy = maxAniso;
+  const te = new THREE.CanvasTexture(ec);
+  te.colorSpace = THREE.SRGBColorSpace; te.anisotropy = maxAniso;
+  const m = new THREE.MeshStandardMaterial({
+    map: ta, emissiveMap: te, emissive: 0xffffff, emissiveIntensity: 0,
+    roughness: 0.34, metalness: 0.08
+  });
+  m.userData.glowScale = 0.55;
+  windowMats.push(m);
+  _storeMatCache.set(key, m);
+  return m;
+}
+
+function storefrontPaint(kind, g, W, H, em) {
+  const C = (a, b) => (em ? b : a);
+  let s = 7151 + kind.length * 331;
+  const r = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  const fw = Math.max(5, Math.round(H * 0.032));
+  g.fillStyle = C('#232a2e', '#000');
+  g.fillRect(0, 0, W, H);
+
+  const bookDark = ['#a85540', '#3c6b8a', '#c7a04c', '#57774f', '#8a5878', '#d5cbb3', '#7a4c34'];
+  const bookLit = ['#ffb58d', '#9bd6ff', '#ffe391', '#a8e29c', '#e3aad2', '#fff1cf', '#d79c70'];
+
+  function books(x, y, w, h, rows, cols) {
+    const rowH = h / rows;
+    for (let row = 0; row < rows; row++) {
+      const sy = y + row * rowH;
+      const boardH = Math.max(2, rowH * 0.10);
+      g.fillStyle = C('#5e3f26', '#3a2210');
+      g.fillRect(x, sy + rowH - boardH, w, boardH);
+      for (let k = 0; k < cols; k++) {
+        const bw = w / cols;
+        const bh = rowH * (0.48 + r() * 0.34);
+        const idx = (r() * bookDark.length) | 0;
+        g.fillStyle = em ? bookLit[idx] : bookDark[idx];
+        g.fillRect(x + k * bw + 1, sy + rowH - boardH - bh, bw - 2, bh);
+      }
+    }
+  }
+
+  function frame(x, y, w, h, col, hi) {
+    g.fillStyle = C(col, '#000');
+    g.fillRect(x, y, w, h);
+    if (!em) {
+      g.fillStyle = hi;
+      g.fillRect(x, y, w, Math.max(1, h * 0.25));
+    }
+  }
+
+  function products(x, y, w, h, rows, cols) {
+    const rowH = h / rows;
+    const dCols = ['#c8553d', '#3d7fa1', '#e0b24a', '#5f9b5e', '#b45f8f', '#e9e2d0', '#8c5a3c', '#4a8d85'];
+    const lCols = ['#ffb08a', '#9cd9ff', '#ffe28a', '#a4e6a0', '#f0a8d2', '#fff6dd', '#d9a679', '#98e0d6'];
+    for (let row = 0; row < rows; row++) {
+      const sy = y + row * rowH;
+      g.fillStyle = C('#6b5137', '#3c2612');
+      g.fillRect(x, sy + rowH - 4, w, 4);
+      const cw = w / cols;
+      for (let k = 0; k < cols; k++) {
+        const idx = (r() * dCols.length) | 0;
+        const bh = rowH * (0.4 + r() * 0.35);
+        g.fillStyle = em ? lCols[idx] : dCols[idx];
+        if (r() > 0.45) {
+          g.fillRect(x + k * cw + cw * 0.16, sy + rowH - 6 - bh, cw * 0.68, bh);
+        } else {
+          g.fillRect(x + k * cw + cw * 0.32, sy + rowH - 6 - bh, cw * 0.36, bh * 0.7);
+          g.fillRect(x + k * cw + cw * 0.42, sy + rowH - 6 - bh - bh * 0.22, cw * 0.16, bh * 0.24);
+        }
+      }
+    }
+  }
+
+  /* -------- 室内场景 -------- */
+  if (kind === 'library') {
+    const split = Math.round(H * 3.9 / 6.8);
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, C('#efe0c2', '#ffe6b8'));
+    bg.addColorStop(0.5, C('#dcc19a', '#ffd69c'));
+    bg.addColorStop(1, C('#b99468', '#e2b276'));
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+
+    /* 二层通长木书架 */
+    const shelfTop = H * 0.085, shelfBottom = split - H * 0.04;
+    const bays = 8, bayW = (W * 0.90) / bays, bx0 = W * 0.05;
+    for (let i = 0; i < bays; i++) {
+      const bx = bx0 + i * bayW;
+      g.fillStyle = C('#6d4a2b', '#4a2c12');
+      g.fillRect(bx, shelfTop, bayW - 6, shelfBottom - shelfTop);
+      books(bx + 5, shelfTop + 8, bayW - 16, shelfBottom - shelfTop - 14, 4, 9);
+    }
+    /* 二层楼板 */
+    g.fillStyle = C('#e8e0d0', '#ffcf8f');
+    g.fillRect(0, split, W, Math.max(4, H * 0.022));
+    g.fillStyle = C('#b7a98e', '#c98d4e');
+    g.fillRect(0, split - H * 0.028, W, Math.max(3, H * 0.012));
+
+    /* 一层两侧书架 */
+    const lowTop = split + H * 0.06, lowBottom = H * 0.93;
+    for (let side = 0; side < 2; side++) {
+      const sx0 = side === 0 ? W * 0.055 : W * 0.705;
+      const sw = W * 0.24;
+      g.fillStyle = C('#6d4a2b', '#4a2c12');
+      g.fillRect(sx0, lowTop, sw, lowBottom - lowTop);
+      books(sx0 + 5, lowTop + 8, sw - 10, lowBottom - lowTop - 14, 3, 7);
+    }
+    /* 中央阅览区 */
+    g.fillStyle = C('#c9b08a', '#e9bd83');
+    g.fillRect(W * 0.30, lowTop - 8, W * 0.40, lowBottom - lowTop + 8);
+    for (let t = 0; t < 2; t++) {
+      const tx = W * (0.325 + t * 0.175), ty = lowBottom - H * 0.085;
+      g.fillStyle = C('#8c5a36', '#a86a3a');
+      g.fillRect(tx, ty, W * 0.13, H * 0.028);
+      g.fillRect(tx + W * 0.012, ty + H * 0.028, W * 0.012, H * 0.06);
+      g.fillRect(tx + W * 0.106, ty + H * 0.028, W * 0.012, H * 0.06);
+      g.fillStyle = C('#fff0c9', '#fff6da');
+      g.beginPath(); g.arc(tx + W * 0.042, ty - H * 0.022, Math.max(2, H * 0.019), 0, 6.2832); g.fill();
+      g.beginPath(); g.arc(tx + W * 0.094, ty - H * 0.022, Math.max(2, H * 0.019), 0, 6.2832); g.fill();
+    }
+    /* 天花灯带 */
+    g.fillStyle = C('#fffaf0', '#fff6dc');
+    for (let i = 0; i < 4; i++) g.fillRect(W * (0.08 + i * 0.22), H * 0.035, W * 0.13, Math.max(3, H * 0.016));
+
+    /* 玻璃反光 */
+    if (!em) {
+      g.save(); g.globalAlpha = 0.10; g.fillStyle = '#e4f0f8';
+      for (let k = 0; k < 3; k++) {
+        const x0 = W * (0.06 + k * 0.36);
+        g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0 + W * 0.09, 0);
+        g.lineTo(x0 - W * 0.05, H); g.lineTo(x0 - W * 0.14, H); g.closePath(); g.fill();
+      }
+      g.restore();
+    }
+
+    /* 白石材框 + 竖梃 + 层间横档 + 中央玻璃门（无任何文字标牌） */
+    const fc = '#e9e3d6', fh = '#fffaf0';
+    frame(0, 0, W, fw, fc, fh);
+    frame(0, H - fw, W, fw, fc, fh);
+    frame(0, 0, fw, H, fc, fh);
+    frame(W - fw, 0, fw, H, fc, fh);
+    for (let i = 1; i < 4; i++) frame(W * i / 4 - fw * 0.35, 0, fw * 0.7, H, fc, fh);
+    frame(0, split, W, fw * 1.15, fc, fh);
+    const doorX0 = W * 0.375, doorW = W * 0.25;
+    frame(doorX0, split, fw * 0.85, H - split, fc, fh);
+    frame(doorX0 + doorW, split, fw * 0.85, H - split, fc, fh);
+    frame(doorX0, split, doorW, fw * 0.85, fc, fh);
+    frame(doorX0 + doorW / 2 - fw * 0.4, split, fw * 0.8, H - split, fc, fh);
+    frame(doorX0 + doorW * 0.40, split + (H - split) * 0.34, Math.max(2, fw * 0.32), (H - split) * 0.32, '#b3ada0', '#ffffff');
+    frame(doorX0 + doorW * 0.60, split + (H - split) * 0.34, Math.max(2, fw * 0.32), (H - split) * 0.32, '#b3ada0', '#ffffff');
+
+  } else if (kind === 'bigshop') {
+    /* 大店：通透明亮的玻璃店面，室内货架、收银台清晰可见 */
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, C('#f6ecd8', '#fff5dc'));
+    bg.addColorStop(0.55, C('#e8d8bc', '#ffe5b8'));
+    bg.addColorStop(1, C('#cbb896', '#dcb88a'));
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    const ceilH = H * 0.16;
+    g.fillStyle = C('#fffaf0', '#fff7de');
+    for (let i = 0; i < 6; i++) g.fillRect(W * (0.06 + i * 0.16), ceilH * 0.42, W * 0.09, Math.max(3, H * 0.028));
+    g.fillStyle = C('#cdbb9c', '#e8c79a');
+    g.fillRect(0, H * 0.80, W, H * 0.20);
+    for (let side = 0; side < 2; side++) {
+      const sx = side === 0 ? W * 0.06 : W * 0.62;
+      const sw = W * 0.32;
+      g.fillStyle = C('#70543a', '#5a3a1e');
+      g.fillRect(sx, H * 0.22, sw, H * 0.56);
+      products(sx + 6, H * 0.27, sw - 12, H * 0.44, 3, 11);
+    }
+    /* 右侧收银台 */
+    g.fillStyle = C('#8a5c38', '#b87840');
+    g.fillRect(W * 0.70, H * 0.68, W * 0.22, H * 0.14);
+    g.fillStyle = C('#d9cbb2', '#ffe8bb');
+    g.fillRect(W * 0.70, H * 0.66, W * 0.22, H * 0.03);
+    g.fillStyle = C('#3f4750', '#2c333a');
+    g.fillRect(W * 0.75, H * 0.60, W * 0.055, H * 0.08);
+    /* 左侧促销堆头 */
+    g.fillStyle = C('#8a5c38', '#b87840');
+    g.fillRect(W * 0.08, H * 0.70, W * 0.12, H * 0.12);
+    g.fillStyle = C('#d8cdb6', '#ffe9bd');
+    g.fillRect(W * 0.085, H * 0.68, W * 0.11, H * 0.025);
+
+    if (!em) {
+      g.save(); g.globalAlpha = 0.05; g.fillStyle = '#e8f3fa';
+      for (let k = 0; k < 3; k++) {
+        const x0 = W * (0.10 + k * 0.33);
+        g.beginPath(); g.moveTo(x0, 0); g.lineTo(x0 + W * 0.08, 0);
+        g.lineTo(x0 - W * 0.05, H); g.lineTo(x0 - W * 0.13, H); g.closePath(); g.fill();
+      }
+      g.restore();
+    }
+
+    const fc = '#3d444b', fh = '#65707a';
+    frame(0, 0, W, fw, fc, fh);
+    frame(0, H - fw, W, fw, fc, fh);
+    frame(0, 0, fw, H, fc, fh);
+    frame(W - fw, 0, fw, H, fc, fh);
+    for (let i = 1; i < 5; i++) frame(W * i / 5 - fw * 0.35, 0, fw * 0.7, H, fc, fh);
+    frame(0, H * 0.16, W, fw * 0.75, fc, fh);
+    /* 中央双开玻璃门 + 推杆 */
+    frame(W * 0.40 - fw * 0.45, H * 0.16, fw * 0.9, H * 0.84, fc, fh);
+    frame(W * 0.60 - fw * 0.45, H * 0.16, fw * 0.9, H * 0.84, fc, fh);
+    frame(W * 0.41, H * 0.58, W * 0.18, Math.max(2, fw * 0.5), '#cdd3d8', '#ffffff');
+    frame(W * 0.492, H * 0.30, Math.max(2, fw * 0.32), H * 0.32, '#c2c9ce', '#ffffff');
+    frame(W * 0.505, H * 0.30, Math.max(2, fw * 0.32), H * 0.32, '#c2c9ce', '#ffffff');
+
+  } else if (kind === 'snack') {
+    /* 小卖部：暖光小店面，货架零食饮料 + 立式冰柜 + 单开玻璃门 */
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, C('#f3e7d0', '#fff0d0'));
+    bg.addColorStop(0.55, C('#e2d0b2', '#ffdca6'));
+    bg.addColorStop(1, C('#c2ad8a', '#d2aa7a'));
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    g.fillStyle = C('#fff7e4', '#fff5da');
+    for (let i = 0; i < 4; i++) g.fillRect(W * (0.08 + i * 0.22), H * 0.07, W * 0.13, Math.max(3, H * 0.028));
+    g.fillStyle = C('#cbb896', '#e4be8c');
+    g.fillRect(0, H * 0.82, W, H * 0.18);
+    /* 零食货架 */
+    g.fillStyle = C('#6f533a', '#57381c');
+    g.fillRect(W * 0.29, H * 0.22, W * 0.36, H * 0.58);
+    products(W * 0.30, H * 0.27, W * 0.34, H * 0.48, 3, 8);
+    /* 右侧冰柜 */
+    g.fillStyle = C('#eef0ee', '#fff7e4');
+    g.fillRect(W * 0.68, H * 0.16, W * 0.26, H * 0.68);
+    g.fillStyle = C('#b9d3df', '#d4efff');
+    g.fillRect(W * 0.70, H * 0.21, W * 0.22, H * 0.56);
+    for (let row = 0; row < 3; row++) {
+      for (let k = 0; k < 6; k++) {
+        const idx = (r() * bookDark.length) | 0;
+        g.fillStyle = em ? bookLit[idx] : bookDark[idx];
+        g.fillRect(W * (0.712 + k * 0.035), H * (0.25 + row * 0.17), W * 0.024, H * 0.11);
+      }
+    }
+    /* 左侧收银小台 */
+    g.fillStyle = C('#7f5736', '#a8713e');
+    g.fillRect(W * 0.06, H * 0.66, W * 0.19, H * 0.16);
+    g.fillStyle = C('#ddd0b8', '#ffe9bc');
+    g.fillRect(W * 0.06, H * 0.64, W * 0.19, H * 0.03);
+
+    if (!em) {
+      g.save(); g.globalAlpha = 0.08; g.fillStyle = '#e8f3f8';
+      g.beginPath(); g.moveTo(W * 0.18, 0); g.lineTo(W * 0.27, 0); g.lineTo(W * 0.16, H); g.lineTo(W * 0.07, H); g.closePath(); g.fill();
+      g.restore();
+    }
+
+    const fc = '#e8e2d4', fh = '#fffaf0';
+    frame(0, 0, W, fw, fc, fh);
+    frame(0, H - fw, W, fw, fc, fh);
+    frame(0, 0, fw, H, fc, fh);
+    frame(W - fw, 0, fw, H, fc, fh);
+    for (let i = 1; i < 4; i++) frame(W * i / 4 - fw * 0.35, 0, fw * 0.7, H, fc, fh);
+    frame(0, H * 0.16, W, fw * 0.75, fc, fh);
+    /* 左侧单开玻璃门 */
+    frame(W * 0.05, H * 0.16, fw * 0.9, H * 0.84, fc, fh);
+    frame(W * 0.25 - fw * 0.45, H * 0.16, fw * 0.9, H * 0.84, fc, fh);
+    frame(W * 0.215, H * 0.34, Math.max(2, fw * 0.36), H * 0.28, '#b7b1a4', '#ffffff');
+
+  } else {
+    /* 学生事务中心：明亮浅色大厅 + 服务台 + 等候区 + 中央玻璃门 */
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, C('#eef2f4', '#f4fbff'));
+    bg.addColorStop(0.58, C('#dbe4e8', '#e2f2fc'));
+    bg.addColorStop(1, C('#c2c8c6', '#cfd8d6'));
+    g.fillStyle = bg; g.fillRect(0, 0, W, H);
+    /* 背景墙 */
+    g.fillStyle = C('#8fa7b7', '#a9d2ea');
+    g.fillRect(W * 0.16, H * 0.18, W * 0.68, H * 0.40);
+    /* 墙面展板（无文字） */
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = C(['#c8d4da', '#d6dfe2', '#b9c8d2', '#dfe6e8'][i], ['#e0f2ff', '#eef8ff', '#d4e9f8', '#f5fbff'][i]);
+      g.fillRect(W * (0.19 + i * 0.16), H * 0.23, W * 0.13, H * 0.26);
+    }
+    /* 服务台 */
+    g.fillStyle = C('#e3ded2', '#fff3d6');
+    g.fillRect(W * 0.28, H * 0.64, W * 0.46, H * 0.19);
+    g.fillStyle = C('#a57b52', '#d09a5c');
+    g.fillRect(W * 0.27, H * 0.61, W * 0.48, H * 0.035);
+    g.fillStyle = C('#4b5661', '#37424c');
+    g.fillRect(W * 0.36, H * 0.54, W * 0.055, H * 0.075);
+    g.fillRect(W * 0.56, H * 0.54, W * 0.055, H * 0.075);
+    /* 等候座椅 */
+    for (let i = 0; i < 3; i++) {
+      g.fillStyle = C('#5d7b90', '#7fb2cf');
+      g.fillRect(W * (0.06 + i * 0.065), H * 0.66, W * 0.052, H * 0.13);
+      g.fillStyle = C('#414c55', '#2f3942');
+      g.fillRect(W * (0.06 + i * 0.065), H * 0.79, W * 0.052, H * 0.025);
+    }
+    g.fillStyle = C('#fffaf0', '#fff8e4');
+    for (let i = 0; i < 5; i++) g.fillRect(W * (0.08 + i * 0.18), H * 0.065, W * 0.10, Math.max(3, H * 0.025));
+
+    if (!em) {
+      g.save(); g.globalAlpha = 0.09; g.fillStyle = '#e8f4fa';
+      g.beginPath(); g.moveTo(W * 0.30, 0); g.lineTo(W * 0.39, 0); g.lineTo(W * 0.29, H); g.lineTo(W * 0.20, H); g.closePath(); g.fill();
+      g.restore();
+    }
+
+    const fc = '#e6e1d5', fh = '#fffaf0';
+    frame(0, 0, W, fw, fc, fh);
+    frame(0, H - fw, W, fw, fc, fh);
+    frame(0, 0, fw, H, fc, fh);
+    frame(W - fw, 0, fw, H, fc, fh);
+    for (let i = 1; i < 4; i++) frame(W * i / 4 - fw * 0.35, 0, fw * 0.7, H, fc, fh);
+    frame(0, H * 0.16, W, fw * 0.75, fc, fh);
+    /* 中央双开玻璃门 + 竖向拉手 */
+    const dx0 = W * 0.36, dw = W * 0.28;
+    frame(dx0, H * 0.16, fw * 0.95, H * 0.84, fc, fh);
+    frame(dx0 + dw - fw * 0.5, H * 0.16, fw * 0.95, H * 0.84, fc, fh);
+    frame(dx0, H * 0.16, dw, fw * 0.85, fc, fh);
+    frame(dx0 + dw / 2 - fw * 0.4, H * 0.16, fw * 0.85, H * 0.84, fc, fh);
+    frame(dx0 + dw * 0.43, H * 0.34, Math.max(2, fw * 0.32), H * 0.30, '#b3ada0', '#ffffff');
+    frame(dx0 + dw * 0.56, H * 0.34, Math.max(2, fw * 0.32), H * 0.30, '#b3ada0', '#ffffff');
   }
 }
 
@@ -3368,9 +3827,36 @@ function buildCampus() {
     addB(box(CEN.w + 2, 0.92, CEN.d + 2, MATS.whiteWarm, 0, 0.46, CEN.cz));
     addB(box(BAND.w + 2, 0.90, BAND.d + 2, MATS.whiteWarm, 0, 0.45, BAND.cz));
 
+    /* ===== 北侧（楼后）一层功能空间：均嵌入楼体内部，不外凸、不设店名牌 ===== */
+    /* 自西向东：图书馆（通高玻璃）· 大店（透明玻璃）· 学生事务中心（玻璃门）· 小卖部（玻璃橱窗+门） */
+    const backGlassMat = new THREE.MeshStandardMaterial({
+      color: 0xcfe2ee, transparent: true, opacity: 0.13,
+      roughness: 0.06, metalness: 0.4, depthWrite: false
+    });
+    const backStepMat = new THREE.MeshStandardMaterial({ color: 0xd6cdbb, roughness: 0.9 });
+    function addBackFace(kind, xc, wM, hM, y0) {
+      const m = storefrontMaterial(kind, wM, hM);
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), m);
+      mesh.position.set(xc, y0 + hM / 2, -23.07);
+      mesh.rotation.y = Math.PI;
+      hanwen.add(mesh);
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), backGlassMat);
+      gl.position.set(xc, y0 + hM / 2, -23.11);
+      gl.rotation.y = Math.PI;
+      hanwen.add(gl);
+      /* 贴地两级入口踏步，仅作门前过渡，不形成外凸建筑体量 */
+      addB(box(wM, 0.6, 0.5, backStepMat, xc, 0.3, -24.25));
+      addB(box(wM, 0.3, 0.5, backStepMat, xc, 0.15, -24.75));
+      return mesh;
+    }
+    addBackFace('library', -25.5, 9.0, 6.8, 0.9);
+    addBackFace('bigshop', -9.5, 16.0, 3.55, 0.9);
+    addBackFace('affairs', 3.5, 8.0, 3.55, 0.9);
+    addBackFace('snack', 13.5, 7.5, 3.55, 0.9);
+
     hanwen.userData.info = {
       tag: 'LIBRARY', title: '瀚文楼 · 图书信息中心',
-      desc: '位于国旗正后方、校园中轴线上，左右关于中轴线镜像对称。平面呈十字形：中央为四层近方形主楼，内设通高阅览中庭，环形坡屋顶围合玻璃采光顶；北侧为通长辅楼；东西两翼由角楼与玻璃采光连廊组成，西北、东北两角向内收进。南向宽台阶与中部柱廊直通礼仪广场，东侧有道路向南通往明德楼、求真楼。',
+      desc: '位于国旗正后方、校园中轴线上，左右关于中轴线镜像对称。平面呈十字形：中央为四层近方形主楼，内设通高阅览中庭，环形坡屋顶围合玻璃采光顶；北侧为通长辅楼，北侧一层由西向东藏有图书馆（通高玻璃）、大店（透明玻璃）、学生事务中心（玻璃门）与小卖部，均位于楼内、不设门牌；东西两翼由角楼与玻璃采光连廊组成。南向宽台阶与中部柱廊直通礼仪广场。',
       m1: '90 × 46 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数'
     };
   })();
@@ -3565,28 +4051,32 @@ function buildCampus() {
   row(-60, 152, -60, 294, 8, 0.8, 0.95);
   /* 广场东侧：仅在明德楼南、北两端空隙补树 */
   row(59, 282, 59, 294, 2, 0.5, 0.9);
-  /* 北门大道两侧密植梧桐（法桐） */
-  for (let z = -108; z <= 76; z += 8) {
+  /* 北门大道两侧密植梧桐（法桐）：树形高大挺拔，止于北移后的环路北侧 */
+  for (let z = -108; z <= 60; z += 10) {
     const cx = z <= -56 ? -6 : (z <= 4 ? -6 + (-8 + 6) * ((z + 56) / 60) : (z <= 46 ? -8 + (-10 + 8) * ((z - 4) / 42) : -10));
-    treeSpots.push({ x: cx - 10.2 + rr(-0.4, 0.4), z: z + rr(-0.8, 0.8), s: rr(1.12, 1.34), t: 2 });
-    treeSpots.push({ x: cx + 10.2 + rr(-0.4, 0.4), z: z + rr(-0.8, 0.8), s: rr(1.12, 1.34), t: 2 });
+    treeSpots.push({ x: cx - 10.5 + rr(-0.4, 0.4), z: z + rr(-0.8, 0.8), s: rr(1.16, 1.38), t: 2 });
+    treeSpots.push({ x: cx + 10.5 + rr(-0.4, 0.4), z: z + rr(-0.8, 0.8), s: rr(1.16, 1.38), t: 2 });
   }
   /* 瀚文楼东侧银杏广场：疏朗分布的银杏 */
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 3; j++) {
-      treeSpots.push({ x: 71 + i * 20 + rr(-3.0, 3.0), z: 92 + j * 18 + rr(-3.0, 3.0), s: rr(0.84, 1.04), t: 1 });
+      treeSpots.push({ x: 71 + i * 20 + rr(-3.0, 3.0), z: 92 + j * 18 + rr(-3.0, 3.0), s: rr(0.96, 1.18), t: 1 });
     }
   }
   for (let k = 0; k < 5; k++) {
-    treeSpots.push({ x: rr(68, 118), z: rr(87, 135), s: rr(0.80, 1.06), t: 1 });
+    treeSpots.push({ x: rr(68, 118), z: rr(87, 135), s: rr(0.92, 1.16), t: 1 });
   }
-  /* 瀚文楼北侧景观带与环路 */
-  row(-88, 64, 98, 60, 13, 1.6, 0.95);
+  /* 瀚文楼北侧景观带与北移后的环路 */
+  row(-88, 57, 98, 55, 13, 1.2, 0.95);          // 环路北侧行道树
+  treeSpots.push({ x: -36, z: 84, s: rr(0.9, 1.05) });
+  treeSpots.push({ x: 36, z: 84, s: rr(0.9, 1.05) });
+  treeSpots.push({ x: -43, z: 78, s: rr(0.88, 1.0) });
+  treeSpots.push({ x: 43, z: 78, s: rr(0.88, 1.0) });
   scatter(14, -92, 94, -36, 132, 0.85, 1.1);
   scatter(12, 54, 94, 70, 120, 0.85, 1.0);
   /* 体育馆周边 */
   scatter(18, 86, -100, 132, 40, 0.85, 1.15);
-  scatter(14, 18, 12, 96, 62, 0.8, 1.05);
+  scatter(10, 18, 12, 58, 56, 0.8, 1.05);
   scatter(8, 92, -92, 130, -48, 0.8, 1.0);
   /* 宿舍区庭院 */
   row(-148, -68, -148, 6, 4, 1.2, 0.95);
