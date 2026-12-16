@@ -199,37 +199,16 @@
     transition:width .3s ease}
   .ld-err{max-width:340px;text-align:center;font-size:13px;line-height:1.9;color:#e0876f;letter-spacing:.5px}
 
-  /* ---------- 横屏提示（竖屏触屏设备） ---------- */
-  #rotate{
-    position:fixed;inset:0;z-index:200;display:none;flex-direction:column;
-    align-items:center;justify-content:center;gap:16px;text-align:center;padding:28px;
-    background:radial-gradient(circle at 50% 45%,#172233 0%,#080c12 72%);
-  }
-  #rotate .r-phone{
-    width:58px;height:96px;border-radius:11px;border:2.5px solid var(--gold);
-    position:relative;animation:rotTips 2.2s ease-in-out infinite;
-  }
-  #rotate .r-phone::after{
-    content:"";position:absolute;left:50%;bottom:5px;width:16px;height:3px;border-radius:2px;
-    background:var(--gold);transform:translateX(-50%);
-  }
-  @keyframes rotTips{
-    0%,18%{transform:rotate(0deg)}
-    55%,100%{transform:rotate(-90deg)}
-  }
-  #rotate h2{
-    font-family:"Songti SC","STSong","SimSun",serif;font-size:20px;letter-spacing:3px;
-    color:#f1e4c8;font-weight:600;
-  }
-  #rotate p{font-size:12.5px;line-height:1.9;color:var(--muted);letter-spacing:1px}
-  #rotate button{
-    appearance:none;border:0;cursor:pointer;font-family:inherit;margin-top:4px;
-    padding:12px 30px;border-radius:26px;font-size:14px;letter-spacing:2px;font-weight:600;
-    color:#21170a;background:linear-gradient(150deg,#f0d9a4,#d3ab68 60%,#b8914d);
-    box-shadow:0 8px 22px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.6);
+  /* 竖屏时轻提示（不遮挡、不拦截操作）：横过来体验更佳 */
+  #rotHint{
+    position:fixed;left:50%;top:78px;transform:translateX(-50%);z-index:18;
+    padding:7px 16px;border-radius:20px;font-size:11.5px;letter-spacing:1.4px;
+    color:#f1e4c8;background:rgba(13,19,29,.72);border:1px solid rgba(226,192,132,.3);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    pointer-events:none;display:none;white-space:nowrap;
   }
   @media (orientation: portrait) and (pointer: coarse){
-    #rotate{display:flex}
+    #rotHint{display:block}
   }
 
   @media (max-width:860px){
@@ -353,13 +332,7 @@
 
 <div id="crosshair"></div>
 <div id="joy"><div id="joyKnob"></div></div>
-
-<div id="rotate">
-  <div class="r-phone"></div>
-  <h2>请横屏游玩</h2>
-  <p>本页面为横屏第一人称漫游<br>请将手机旋转至横屏，右侧拖动环顾 · 左下摇杆行走</p>
-  <button id="rotateBtn">横屏全屏进入</button>
-</div>
+<div id="rotHint">建议横屏游玩 · 点右下角按钮可全屏横屏</div>
 
 <div id="loader">
   <div class="ld">
@@ -3094,37 +3067,48 @@ function resetJoystick() {
   if (knob) knob.style.transform = 'translate(0px,0px)';
 }
 
-/* 横屏游戏：请求全屏并锁定横屏方向（不支持的浏览器会静默失败） */
-let landscapeLocked = false;
+/* 横屏游戏：请求全屏并锁定横屏方向（不支持的浏览器会静默失败，绝不阻塞进入） */
+let fsPending = false;
 async function enterLandscapeGame() {
+  if (fsPending) return;
+  fsPending = true;
   try {
     const el = document.documentElement;
     if (!document.fullscreenElement && !document.webkitFullscreenElement) {
       const req = el.requestFullscreen || el.webkitRequestFullscreen;
       if (req) {
-        const p = req.call(el);
-        if (p && p.catch) p.catch(() => {});
+        try { await req.call(el); } catch (err) {}
       }
     }
   } catch (err) {}
   try {
     if (screen.orientation && screen.orientation.lock) {
       await screen.orientation.lock('landscape');
-      landscapeLocked = true;
     }
   } catch (err) {}
-  if (landscapeLocked) {
-    const rot = document.getElementById('rotate');
-    if (rot) rot.style.display = 'none';
-  }
+  fsPending = false;
   if (typeof resetJoystick === 'function') resetJoystick();
 }
 
+/* 页面一打开可直接操作；首次触摸/点击时静默尝试全屏并锁定横屏 */
+function armAutoLandscape() {
+  const once = () => {
+    enterLandscapeGame();
+    window.removeEventListener('pointerdown', once, true);
+    window.removeEventListener('touchstart', once, true);
+  };
+  window.addEventListener('pointerdown', once, true);
+  window.addEventListener('touchstart', once, true);
+  /* 个别浏览器允许直接锁定，先试一次，失败无所谓 */
+  try {
+    if (screen.orientation && screen.orientation.lock) {
+      screen.orientation.lock('landscape').catch(() => {});
+    }
+  } catch (err) {}
+}
+
 function setupUI() {
-  const rotateBtn = document.getElementById('rotateBtn');
-  if (rotateBtn) {
-    rotateBtn.addEventListener('click', () => enterLandscapeGame());
-  }
+  armAutoLandscape();
   const fsBtn = document.getElementById('fsBtn');
   if (fsBtn) {
     fsBtn.addEventListener('click', () => {
