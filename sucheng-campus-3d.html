@@ -2871,7 +2871,8 @@ function applyTime(t) {
 }
 
 /* ================== 第一人称控制 ================== */
-const LOOK_SENS = 0.0042;   // 视角转动灵敏度（弧度/像素）
+const LOOK_SENS = 0.0048;        // 鼠标视角灵敏度（弧度/像素）
+const LOOK_SENS_TOUCH = 0.0060;  // 触屏视角灵敏度（弧度/像素）
 
 /* 快速传送点：全部位于地面、第一人称眼高 */
 const SPAWNS = {
@@ -3029,10 +3030,19 @@ function setupPicking() {
   let lookId = null;
   let lx = 0, ly = 0, moved = 0, downTime = 0;
 
+  const applyLookDelta = (dx, dy, sens) => {
+    /* 手指/鼠标向右拖 → 视线向右转；向上拖 → 视线向上看（同向，不反向） */
+    const ld = toLogicalDelta(dx, dy);
+    ctrl.yaw -= ld.x * sens;
+    ctrl.pitch = clamp(ctrl.pitch - ld.y * sens, -1.15, 1.15);
+  };
+
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 
+  /* ---------- 鼠标（桌面）拖动转视角 ---------- */
   canvas.addEventListener('pointerdown', e => {
-    if (lookId !== null && activePointers.has(lookId)) return;   // 仅一根画布手指负责环顾，另一根可同时控制摇杆
+    if (e.pointerType === 'touch') return;   // 触屏交给 Touch 事件处理，更灵敏稳定
+    if (lookId !== null && activePointers.has(lookId)) return;
     lookId = e.pointerId;
     lx = e.clientX; ly = e.clientY;
     moved = 0;
@@ -3041,19 +3051,16 @@ function setupPicking() {
   });
 
   canvas.addEventListener('pointermove', e => {
-    if (e.pointerId !== lookId) return;
+    if (e.pointerType === 'touch' || e.pointerId !== lookId) return;
     const dx = e.clientX - lx;
     const dy = e.clientY - ly;
     lx = e.clientX; ly = e.clientY;
     moved += Math.abs(dx) + Math.abs(dy);
-    /* 手指/鼠标向右拖 → 视线向右转；向上拖 → 视线向上看（同向，不反向） */
-    const ld = toLogicalDelta(dx, dy);
-    ctrl.yaw -= ld.x * LOOK_SENS;
-    ctrl.pitch = clamp(ctrl.pitch - ld.y * LOOK_SENS, -1.15, 1.15);
+    applyLookDelta(dx, dy, LOOK_SENS);
   });
 
   const endLook = e => {
-    if (e.pointerId !== lookId) return;
+    if (e.pointerType === 'touch' || e.pointerId !== lookId) return;
     lookId = null;
     if (moved < 8 && performance.now() - downTime < 500) handleClick(e);
   };
@@ -3061,54 +3068,70 @@ function setupPicking() {
   canvas.addEventListener('pointercancel', e => {
     if (e.pointerId === lookId) lookId = null;
   });
+  canvas.addEventListener('wheel', e => e.preventDefault(), { passive: false });
 
-  /* 全屏切换 / 旋转屏幕 / 失焦时清掉拖动状态，避免指针丢失导致无法再转视角 */
-  const resetLook = () => { lookId = null; };
+  /* ---------- 触屏：直接用 Touch 事件驱动（比 Pointer 事件更灵敏，不受捕获失败影响） ---------- */
+  const SKIP_UI = '#joy, .views, .timebar, .card, button, input, a';
+  const isControlTarget = el => !!(el && el.closest && el.closest(SKIP_UI));
+  let touchId = null, tx = 0, ty = 0, tMoved = 0, tTime = 0;
+
+  document.addEventListener('touchstart', e => {
+    if (isControlTarget(e.target)) return;   // 摇杆、按钮、时间轴等交给它们自己处理
+    if (touchId !== null) {
+      let alive = false;
+      for (let i = 0; i < e.touches.length; i++) {
+        if (e.touches[i].identifier === touchId) alive = true;
+      }
+      if (alive) return;
+      touchId = null;
+    }
+    const t = e.changedTouches[0];
+    if (!t) return;
+    touchId = t.identifier;
+    tx = t.clientX; ty = t.clientY;
+    tMoved = 0; tTime = performance.now();
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  document.addEventListener('touchmove', e => {
+    if (touchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier !== touchId) continue;
+      const dx = t.clientX - tx, dy = t.clientY - ty;
+      tx = t.clientX; ty = t.clientY;
+      tMoved += Math.abs(dx) + Math.abs(dy);
+      applyLookDelta(dx, dy, LOOK_SENS_TOUCH);
+    }
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+
+  document.addEventListener('touchend', e => {
+    if (touchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === touchId) {
+        touchId = null;
+        if (tMoved < 8 && performance.now() - tTime < 500) {
+          handleClick({ clientX: t.clientX, clientY: t.clientY });
+        }
+      }
+    }
+  });
+
+  document.addEventListener('touchcancel', e => {
+    if (touchId === null) return;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === touchId) touchId = null;
+    }
+  });
+
+  /* 全屏切换 / 旋转屏幕 / 失焦时清掉拖动状态，避免中断后无法再转视角 */
+  const resetLook = () => { lookId = null; touchId = null; };
   window.addEventListener('blur', resetLook);
   window.addEventListener('orientationchange', resetLook);
   document.addEventListener('fullscreenchange', resetLook);
   document.addEventListener('webkitfullscreenchange', resetLook);
-
-  /* 阻止浏览器把滑动当成页面滚动/下拉刷新 */
-  canvas.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
-  canvas.addEventListener('wheel', e => e.preventDefault(), { passive: false });
-
-  /* 极旧 WebView 无 PointerEvent 时，用 Touch 事件兜底转动视角 */
-  if (!window.PointerEvent) {
-    let tid = null, tx = 0, ty = 0, tMoved = 0, tTime = 0;
-    canvas.addEventListener('touchstart', e => {
-      if (tid !== null) return;
-      const t = e.changedTouches[0];
-      tid = t.identifier; tx = t.clientX; ty = t.clientY;
-      tMoved = 0; tTime = performance.now();
-      e.preventDefault();
-    }, { passive: false });
-    canvas.addEventListener('touchmove', e => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        if (t.identifier !== tid) continue;
-        const dx = t.clientX - tx, dy = t.clientY - ty;
-        tx = t.clientX; ty = t.clientY;
-        tMoved += Math.abs(dx) + Math.abs(dy);
-        const ld = toLogicalDelta(dx, dy);
-        ctrl.yaw -= ld.x * LOOK_SENS;
-        ctrl.pitch = clamp(ctrl.pitch - ld.y * LOOK_SENS, -1.15, 1.15);
-      }
-      e.preventDefault();
-    }, { passive: false });
-    const tend = e => {
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        if (e.changedTouches[i].identifier === tid) {
-          tid = null;
-          if (tMoved < 8 && performance.now() - tTime < 500) {
-            handleClick({ clientX: tx, clientY: ty });
-          }
-        }
-      }
-    };
-    canvas.addEventListener('touchend', tend);
-    canvas.addEventListener('touchcancel', () => { tid = null; });
-  }
 }
 
 function handleClick(e) {
