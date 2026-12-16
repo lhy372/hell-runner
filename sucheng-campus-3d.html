@@ -1895,17 +1895,38 @@ function makeTeachComplex(infos) {
       g.add(box(0.5, HB + 0.15, 0.5, brickMat2, u - W / 2, PH + (HB + 0.15) / 2, edgeZ - side * 0.25));
     });
 
-    /* 楼梯间：位于东端、与外廊同侧，东面每层设一樘采光窗 */
+    /* 楼梯间：位于东端、与外廊同侧，西侧对廊道敞开（无墙），内有上行楼梯，东面每层设采光窗 */
     const stW = 4.4, stD = CD + 1.3, stH = HB + 0.5;
     const stX = W / 2 - stW / 2;
     const stZ = side * (D / 2 - CD / 2 + 0.35);
-    g.add(box(stW, stH, stD, brickMat2, stX, PH + stH / 2, stZ));
+    /* 东墙 + 南北两侧墙（西侧敞开，供廊道直接进入楼梯间） */
+    g.add(box(0.4, stH, stD, brickMat2, W / 2 - 0.2, PH + stH / 2, stZ));
+    g.add(box(stW, stH, 0.4, brickMat2, stX, PH + stH / 2, stZ - stD / 2 + 0.2));
+    g.add(box(stW, stH, 0.4, brickMat2, stX, PH + stH / 2, stZ + stD / 2 - 0.2));
     g.add(box(stW + 0.45, 0.38, stD + 0.45, MATS.white, stX, PH + stH + 0.19, stZ));
     const stFaceX = W / 2 + 0.1;
     for (let f = 0; f < TC.floors; f++) {
       const wy = PH + f * TC.fh + TC.fh * 0.6;
       g.add(box(0.12, 1.62, 1.06, MATS.white, stFaceX, wy, stZ));
       g.add(box(0.14, 1.3, 0.78, towerEmit, stFaceX + 0.04, wy, stZ));
+    }
+    /* 楼梯间底部东侧玻璃门 */
+    g.add(box(0.14, 2.45, 1.7, MATS.glass, W / 2 + 0.02, PH + 1.22, stZ));
+    g.add(box(0.18, 2.75, 0.28, MATS.white, W / 2 + 0.04, PH + 1.38, stZ - 0.99));
+    g.add(box(0.18, 2.75, 0.28, MATS.white, W / 2 + 0.04, PH + 1.38, stZ + 0.99));
+    /* 楼梯：每层一段上行梯跑（沿南北向布置，可透过敞开廊道看到） */
+    const stSteps = 11;
+    const runZ = (stD - 1.0) / stSteps;
+    const flightX = stX - 0.45;
+    for (let f = 0; f < TC.floors - 1; f++) {
+      const y0 = PH + f * TC.fh;
+      for (let k = 0; k < stSteps; k++) {
+        const sh = TC.fh * (k + 1) / stSteps;
+        const sz = stZ - side * (stD / 2 - 0.5) + side * (k + 0.5) * runZ;
+        g.add(box(2.35, sh, runZ * 1.02, MATS.whiteWarm, flightX, y0 + sh / 2, sz));
+      }
+      /* 顶层休息平台（与上一层廊道齐平） */
+      g.add(box(2.35, 0.22, 1.0, MATS.white, flightX, y0 + TC.fh - 0.11, stZ + side * (stD / 2 - 0.7)));
     }
 
     /* 入口：外廊外缘玻璃门 + 白色门套 + 雨棚 + 台阶 */
@@ -2526,6 +2547,65 @@ function wallSeg(x1, z1, x2, z2) {
   return g;
 }
 
+/* ================== 灵璧奇石（假山） ================== */
+function makeLingbiRock(cx, cz, baseY) {
+  const G = new THREE.Group();
+  G.position.set(cx, baseY, cz);
+  const stoneA = new THREE.MeshStandardMaterial({ color: 0x8b8781, roughness: 0.96, flatShading: true });
+  const stoneB = new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: 0.97, flatShading: true });
+  const stoneC = new THREE.MeshStandardMaterial({ color: 0x9a968e, roughness: 0.95, flatShading: true });
+  const plinth = new THREE.MeshStandardMaterial({ color: 0xd7d1c2, roughness: 0.9 });
+  /* 石座 */
+  G.add(box(6.4, 0.5, 4.4, plinth, 0, 0.25, 0));
+  G.add(box(5.6, 0.22, 3.7, plinth, 0, 0.61, 0));
+  /* 主峰与配石（不规则多面体风化造型） */
+  const parts = [
+    [0, 2.05, 0, 1.3, 2.65, 1.15, 0],
+    [-1.5, 1.45, 0.35, 0.92, 1.85, 0.92, 1],
+    [1.45, 1.6, -0.35, 1.0, 2.05, 0.98, 2],
+    [0.5, 3.25, 0.1, 0.62, 1.05, 0.6, 1],
+    [-0.85, 0.85, 1.0, 0.75, 0.85, 0.7, 2],
+    [0.95, 0.8, -0.95, 0.68, 0.82, 0.68, 0],
+    [-2.25, 0.7, -0.7, 0.52, 0.58, 0.52, 0]
+  ];
+  parts.forEach((p, i) => {
+    const geo = new THREE.IcosahedronGeometry(1, 1);
+    const pa = geo.attributes.position;
+    const seed = 3.1 + i * 0.7;
+    for (let k = 0; k < pa.count; k++) {
+      const vx = pa.getX(k), vy = pa.getY(k), vz = pa.getZ(k);
+      const n = 1 + Math.sin(vx * 4.7 + vy * 6.1 + vz * 3.9 + seed) * 0.2
+        + Math.sin(vy * 9.2 + vx * 2.3) * 0.1;
+      pa.setXYZ(k, vx * n, vy * n, vz * n);
+    }
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, [stoneA, stoneB, stoneC][p[6]]);
+    mesh.scale.set(p[3], p[4], p[5]);
+    mesh.position.set(p[0], 0.72 + p[1] * 0.78, p[2]);
+    mesh.rotation.set(rr(0, 0.35), rr(0, 6.28), rr(0, 0.35));
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    G.add(mesh);
+  });
+  /* 石脚灌木 */
+  const leafM = new THREE.MeshStandardMaterial({ color: 0x40652f, roughness: 0.96 });
+  [[-2.4, 1.5, 0.55], [2.5, 1.4, 0.5], [1.9, -1.5, 0.45], [-2.0, -1.45, 0.5]].forEach(b => {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(b[2], 7, 5), leafM);
+    s.scale.set(1.1, 0.8, 1.1);
+    s.position.set(b[0], 0.72 + b[2] * 0.45, b[1]);
+    s.castShadow = true;
+    s.receiveShadow = true;
+    G.add(s);
+  });
+  G.userData.info = {
+    tag: 'SCENERY', title: '灵璧奇石',
+    desc: '校门内中轴广场、柏油路北侧不远处的灵璧石假山。灵璧石为安徽灵璧特产，石质青灰、纹理苍劲，置于抬升广场台地之上，是校园入口的标志景观。',
+    m1: '约 6 × 4.5 × 5 m', m1l: '体量', m2: '灵璧石', m2l: '石种'
+  };
+  pickables.push(G);
+  return G;
+}
+
 /* ================== 道路与场地 ================== */
 let roadMat, plazaMat, pathMat, asphaltMat;
 function initGroundMats() {
@@ -2968,7 +3048,10 @@ function updateCamera(delta) {
     movePlayer(vx * delta, vz * delta);
   }
   ctrl.pitch = clamp(ctrl.pitch, -1.15, 1.15);
-  camera.position.set(ctrl.x, EYE_H, ctrl.z);
+  /* 走上抬升广场台地时视线同步抬高 */
+  const onTerr = ctrl.x > -PLAZA_TERR.w / 2 && ctrl.x < PLAZA_TERR.w / 2 &&
+    ctrl.z > PLAZA_TERR.z0 && ctrl.z < PLAZA_TERR.z1;
+  camera.position.set(ctrl.x, EYE_H + (onTerr ? PLAZA_TERR.h : 0), ctrl.z);
   camera.rotation.order = 'YXZ';
   camera.rotation.set(ctrl.pitch, ctrl.yaw, 0);
 }
@@ -3399,6 +3482,8 @@ function roadPath(pts, width, y) {
 
 /* ================== 地面 · 道路 · 场地 ================== */
 const CAMPUS = { x0: -202, x1: 286, z0: -118, z1: 312 };
+/* 校门内礼仪广场为抬升台地：比校门内柏油路高 h 米，南侧设台阶 */
+const PLAZA_TERR = { x: 0, z0: 140, z1: 295.5, w: 94, h: 0.52 };
 const CX = (CAMPUS.x0 + CAMPUS.x1) / 2;   // 42
 const CZ = (CAMPUS.z0 + CAMPUS.z1) / 2;   // 97
 
@@ -3492,6 +3577,53 @@ function buildGroundAndRoads() {
     scene.add(b);
   });
   addBlock(0, 222, 98, 168, 2);
+
+  /* ---------- 广场抬升台地 + 南侧大台阶 ---------- */
+  {
+    const TZ = (PLAZA_TERR.z0 + PLAZA_TERR.z1) / 2, TD = PLAZA_TERR.z1 - PLAZA_TERR.z0;
+    const TH = PLAZA_TERR.h;
+    const curbM = new THREE.MeshStandardMaterial({ color: 0xcfc7b6, roughness: 0.9 });
+    const topM = plazaMat.clone();
+    if (topM.map) {
+      topM.map = topM.map.clone();
+      topM.map.needsUpdate = true;
+      topM.map.repeat.set(PLAZA_TERR.w / 9, TD / 9);
+    }
+    const terr = new THREE.Mesh(
+      new THREE.BoxGeometry(PLAZA_TERR.w, TH, TD),
+      [curbM, curbM, topM, curbM, curbM, curbM]
+    );
+    terr.position.set(PLAZA_TERR.x, TH / 2, TZ);
+    terr.castShadow = true;
+    terr.receiveShadow = true;
+    scene.add(terr);
+    /* 台地顶面重铺中央引导铺装与红砖分隔带 */
+    addGround(PLAZA_TERR.x, TZ, 42, TD, pathMat, TH + 0.008);
+    [146, 292].forEach(z => {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(PLAZA_TERR.w, 1.5), bandMat);
+      b.rotation.x = -Math.PI / 2;
+      b.position.set(PLAZA_TERR.x, TH + 0.012, z);
+      b.receiveShadow = true;
+      scene.add(b);
+    });
+    [-46.2, 46.2].forEach(x => {
+      const b = new THREE.Mesh(new THREE.PlaneGeometry(1.5, TD), bandMat);
+      b.rotation.x = -Math.PI / 2;
+      b.position.set(x, TH + 0.012, TZ);
+      b.receiveShadow = true;
+      scene.add(b);
+    });
+    /* 南侧大台阶（4 级）：柏油路 → 抬升广场 */
+    const stepMat = new THREE.MeshStandardMaterial({ color: 0xd6cfbf, roughness: 0.88 });
+    const RH = TH - 0.13;                  // 与柏油路面的高差
+    for (let i = 0; i < 4; i++) {
+      const top = TH - RH * (i + 1) / 4;
+      scene.add(box(44, top, 0.78, stepMat, PLAZA_TERR.x, top / 2, PLAZA_TERR.z1 + 0.4 + i * 0.76));
+    }
+  }
+
+  /* ---------- 灵璧奇石（大门进来正对、柏油路北侧不远处的假山） ---------- */
+  scene.add(makeLingbiRock(0, 283, PLAZA_TERR.h));
 
   /* ---------- 城市道路 ---------- */
   roadSeg(0, 400, 1400, 26, 0.09);
@@ -3968,8 +4100,47 @@ function buildCampus() {
     }
   }
 
-  /* 广场西侧路外行道树 */
-  row(-60, 152, -60, 294, 8, 0.8, 0.95);
+  /* 广场西侧：柏油路左边（西侧）3 组由长方体组成的花坛，内植高大乔木与灌木 */
+  {
+    const curbM = new THREE.MeshStandardMaterial({ color: 0xd9d3c4, roughness: 0.9 });
+    const soilM = new THREE.MeshStandardMaterial({ color: 0x5b4a34, roughness: 1 });
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x3f6631, roughness: 0.95 });
+    const leafM2 = new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.95 });
+    const PW = 9, PD = 18, PX = -64;
+    [200, 221, 242].forEach((pz, pi) => {
+      const planterG = new THREE.Group();
+      const pw = PW, pd = PD;
+      /* 四面石质矮墙围合的长方体花坛 */
+      planterG.add(box(pw, 0.62, 0.42, curbM, PX, 0.31 + 0.109, pz - pd / 2));
+      planterG.add(box(pw, 0.62, 0.42, curbM, PX, 0.31 + 0.109, pz + pd / 2));
+      planterG.add(box(0.42, 0.62, pd, curbM, PX - pw / 2, 0.31 + 0.109, pz));
+      planterG.add(box(0.42, 0.62, pd, curbM, PX + pw / 2, 0.31 + 0.109, pz));
+      /* 种植土 */
+      planterG.add(box(pw - 0.8, 0.18, pd - 0.8, soilM, PX, 0.5 + 0.109, pz));
+      /* 灌木丛（沿花坛两侧） */
+      for (let k = 0; k < 6; k++) {
+        const bx = PX + (k % 2 ? 2.4 : -2.4) + rr(-0.3, 0.3);
+        const bz = pz - pd / 2 + 2.2 + k * 2.6 + rr(-0.4, 0.4);
+        const bs = rr(0.85, 1.25);
+        const bush = new THREE.Mesh(new THREE.SphereGeometry(bs, 7, 5), k % 2 ? leafM : leafM2);
+        bush.scale.set(1.15, 0.85, 1.15);
+        bush.position.set(bx, 0.55 + 0.109 + bs * 0.55, bz);
+        bush.castShadow = true; bush.receiveShadow = true;
+        planterG.add(bush);
+      }
+      /* 每座花坛两棵高大乔木（树冠非常大） */
+      [-4.2, 4.2].forEach(dz => {
+        treeSpots.push({ x: PX + rr(-0.8, 0.8), z: pz + dz + rr(-0.5, 0.5), s: (pi === 1 ? rr(1.72, 1.9) : rr(1.55, 1.8)), t: 2 });
+      });
+      planterG.userData.info = {
+        tag: 'PLANTERS', title: '林荫花坛（' + (pi + 1) + ' / 3）',
+        desc: '沿广场西侧柏油路布置的三组矩形石砌花坛之一，坛内种植高大乔木与灌木，树冠宽阔，形成路上连续的林荫。',
+        m1: '9 × 18 m', m1l: '花坛尺寸', m2: '2 株大乔木 + 6 丛灌木', m2l: '植栽'
+      };
+      pickables.push(planterG);
+      scene.add(planterG);
+    });
+  }
   /* 广场东侧：仅在明德楼南、北两端空隙补树 */
   row(59, 282, 59, 294, 2, 0.5, 0.9);
   /* 北门大道两侧密植梧桐（法桐） */
@@ -4031,7 +4202,41 @@ function buildCampus() {
     if (!inIv(x, [[-38, 26]])) ringTree(x + rr(-1.2, 1.2), -116.2 + rr(-0.5, 0.5));
     if (!inIv(x, [[-38, 26], [-190, -106], [16, 92]])) ringTree(x + rr(-1.2, 1.2), -99.8 + rr(-0.5, 0.5));
   }
-  /* 南段 z=300 */
+  /* 南段 z=300：围墙内侧密植高大乔木（双排错位、树冠交叠）+ 低矮乔木 + 贴墙灌木绿篱，形成完整绿屏 */
+  for (let x = -196; x <= 276; x += 4.8) {
+    if (!inIv(x, [[-43, 43]])) {
+      treeSpots.push({ x: x + rr(-0.7, 0.7), z: 308.0 + rr(-0.7, 0.7), s: rr(1.46, 1.88), t: 2 });
+    }
+  }
+  for (let x = -194; x <= 274; x += 6.2) {
+    if (!inIv(x, [[-40, 40]])) {
+      treeSpots.push({ x: x + rr(-0.8, 0.8), z: 305.6 + rr(-0.6, 0.6), s: rr(0.78, 1.02), t: 0 });
+    }
+  }
+  {
+    /* 紧贴南围墙内侧的连续灌木绿墙（补齐树干间视线空隙） */
+    const hedgeGeo = new THREE.IcosahedronGeometry(1, 1);
+    const hedgeM1 = new THREE.MeshStandardMaterial({ color: 0x365627, roughness: 0.97, flatShading: true });
+    const hedgeM2 = new THREE.MeshStandardMaterial({ color: 0x426a31, roughness: 0.97, flatShading: true });
+    const hedgeG = new THREE.Group();
+    for (let x = -199; x <= 279; x += 2.7) {
+      if (Math.abs(x) < 35) continue;
+      const hh = rr(1.7, 2.35);
+      const bush = new THREE.Mesh(hedgeGeo, (Math.round(x / 2.7) & 1) ? hedgeM1 : hedgeM2);
+      bush.scale.set(rr(2.2, 2.7), hh, rr(1.5, 1.9));
+      bush.position.set(x + rr(-0.4, 0.4), hh * 0.72, 310.4 + rr(-0.35, 0.35));
+      bush.rotation.y = rr(0, 3.14);
+      bush.castShadow = true;
+      bush.receiveShadow = true;
+      hedgeG.add(bush);
+    }
+    scene.add(hedgeG);
+  }
+  for (let x = -192; x <= 272; x += 7.0) {
+    if (!inIv(x, [[-64, 64], [-120, -76]])) {
+      treeSpots.push({ x: x + rr(-0.9, 0.9), z: 291.2 + rr(-1.4, 1.4), s: rr(1.22, 1.56), t: 2 });
+    }
+  }
   for (let x = -184; x <= 272; x += 12) {
     if (!inIv(x, [[-44, 44], [-66, -38], [34, 64]])) ringTree(x + rr(-1.2, 1.2), 308.2 + rr(-0.5, 0.5));
     if (!inIv(x, [[-64, 64]])) ringTree(x + rr(-1.2, 1.2), 291.8 + rr(-0.5, 0.5));
