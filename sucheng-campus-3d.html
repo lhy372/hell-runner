@@ -3113,40 +3113,47 @@ function treeRow(x1, z1, x2, z2, n, jitter, s) {
 let _heroBarkMat = null;
 function heroBarkMat() {
   if (_heroBarkMat) return _heroBarkMat;
-  const [c, x] = cv(128, 256);
-  const g = x.createLinearGradient(0, 0, 128, 0);
-  g.addColorStop(0, '#5c4a3a');
-  g.addColorStop(0.42, '#7a6550');
-  g.addColorStop(0.78, '#574636');
-  g.addColorStop(1, '#6d5945');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 256);
-  for (let i = 0; i < 95; i++) {
-    const px = Math.random() * 128;
-    const py = Math.random() * 256;
-    const len = 22 + Math.random() * 92;
-    const w = 1 + Math.random() * 3.2;
-    x.strokeStyle = Math.random() < 0.55
-      ? `rgba(32,23,15,${0.13 + Math.random() * 0.3})`
-      : `rgba(176,154,126,${0.10 + Math.random() * 0.22})`;
+  const [c, x] = cv(256, 512);
+  const g = x.createLinearGradient(0, 0, 256, 0);
+  g.addColorStop(0, '#4a392b');
+  g.addColorStop(0.28, '#6a5441');
+  g.addColorStop(0.55, '#554335');
+  g.addColorStop(0.8, '#6e5843');
+  g.addColorStop(1, '#47372a');
+  x.fillStyle = g; x.fillRect(0, 0, 256, 512);
+  /* 纵向树皮板块与深沟 */
+  for (let i = 0; i < 210; i++) {
+    const px = Math.random() * 256;
+    const py = Math.random() * 512;
+    const len = 42 + Math.random() * 170;
+    const w = 1.2 + Math.random() * 5.4;
+    const dark = Math.random() < 0.56;
+    x.strokeStyle = dark
+      ? `rgba(26,18,11,${0.16 + Math.random() * 0.34})`
+      : `rgba(178,152,120,${0.08 + Math.random() * 0.20})`;
     x.lineWidth = w;
+    x.lineCap = 'round';
     x.beginPath();
     x.moveTo(px, py);
-    x.bezierCurveTo(px + (Math.random() - 0.5) * 10, py + len * 0.35,
-      px + (Math.random() - 0.5) * 12, py + len * 0.7, px + (Math.random() - 0.5) * 8, py + len);
+    x.bezierCurveTo(px + (Math.random() - 0.5) * 14, py + len * 0.34,
+      px + (Math.random() - 0.5) * 16, py + len * 0.68, px + (Math.random() - 0.5) * 10, py + len);
     x.stroke();
   }
-  for (let i = 0; i < 150; i++) {
-    x.fillStyle = `rgba(40,30,22,${0.09 + Math.random() * 0.2})`;
+  /* 皮孔与苔斑 */
+  for (let i = 0; i < 260; i++) {
+    x.fillStyle = Math.random() < 0.7
+      ? `rgba(32,23,15,${0.12 + Math.random() * 0.24})`
+      : `rgba(120,128,84,${0.06 + Math.random() * 0.12})`;
     x.beginPath();
-    x.ellipse(Math.random() * 128, Math.random() * 256, 1 + Math.random() * 2.3, 2 + Math.random() * 5, 0, 0, Math.PI * 2);
+    x.ellipse(Math.random() * 256, Math.random() * 512, 1.2 + Math.random() * 3.6, 2.4 + Math.random() * 9, 0, 0, Math.PI * 2);
     x.fill();
   }
   const t = baseTexture(c).clone();
   t.repeat.set(1, 1);
   t.needsUpdate = true;
   _heroBarkMat = new THREE.MeshStandardMaterial({
-    map: t, bumpMap: t, bumpScale: 0.04,
-    color: 0xffffff, roughness: 0.96, metalness: 0,
+    map: t, bumpMap: t, bumpScale: 0.055,
+    color: 0xffffff, roughness: 0.97, metalness: 0,
     side: THREE.DoubleSide
   });
   return _heroBarkMat;
@@ -3155,24 +3162,32 @@ function heroBarkMat() {
 let _heroLeafGeo = null;
 function heroLeafGeo() {
   if (_heroLeafGeo) return _heroLeafGeo;
-  /* 单片叶：中脉微折、边缘略起，呈自然卵形（单位尺寸约 1.05） */
+  /* 单片叶：卵形轮廓 + 中脉微折 + 叶面弧度，12 个三角形 */
   const v = [
-    0, -0.5, 0,
-    -0.285, -0.20, 0.05,
-    0.285, -0.20, 0.05,
-    0, -0.02, 0,
-    -0.215, 0.22, 0.038,
-    0.215, 0.22, 0.038,
-    0, 0.55, 0
+    0, -0.50, 0.00,        /* 0 叶基 */
+    0, -0.30, 0.005,       /* 1 中脉 */
+    -0.17, -0.30, 0.050,   /* 2 左下 */
+    0.17, -0.30, 0.050,    /* 3 右下 */
+    0, 0.00, 0.012,        /* 4 中脉 */
+    -0.265, 0.00, 0.072,   /* 5 左中 */
+    0.265, 0.00, 0.072,    /* 6 右中 */
+    0, 0.25, 0.010,        /* 7 中脉 */
+    -0.205, 0.25, 0.050,   /* 8 左上 */
+    0.205, 0.25, 0.050,    /* 9 右上 */
+    0, 0.57, 0.00          /* 10 叶尖 */
   ];
   const idx = [
-    0, 1, 3, 1, 4, 3, 3, 4, 6,
-    0, 3, 2, 2, 3, 5, 3, 5, 6
+    0, 1, 2, 1, 4, 5, 1, 5, 2,
+    4, 7, 8, 4, 8, 5, 7, 10, 8,
+    0, 3, 1, 1, 3, 6, 1, 6, 4,
+    4, 6, 9, 4, 9, 7, 7, 9, 10
   ];
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute([
-    0.5, 0, 0.05, 0.3, 0.95, 0.3, 0.5, 0.5, 0.12, 0.72, 0.88, 0.72, 0.5, 1
+    0.5, 0, 0.5, 0.2, 0.16, 0.22, 0.84, 0.22,
+    0.5, 0.45, 0.08, 0.5, 0.92, 0.5,
+    0.5, 0.72, 0.24, 0.74, 0.76, 0.74, 0.5, 1
   ], 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
@@ -3209,10 +3224,10 @@ function buildRealTree(x, z, scale) {
       const nx = ax * ca + bx * sa, ny = ay * ca + by * sa, nz = az * ca + bz * sa;
       pos.push(p0.x + nx * r0, p0.y + ny * r0, p0.z + nz * r0);
       nor.push(nx, ny, nz);
-      uv.push(i / radial * 2.2, 0);
+      uv.push(i / radial * 2.4, 0);
       pos.push(p1.x + nx * r1, p1.y + ny * r1, p1.z + nz * r1);
       nor.push(nx, ny, nz);
-      uv.push(i / radial * 2.2, len * 1.8);
+      uv.push(i / radial * 2.4, len * 1.9);
     }
     for (let i = 0; i < radial; i++) {
       const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
@@ -3227,16 +3242,25 @@ function buildRealTree(x, z, scale) {
     return [a, b];
   };
 
+  /* 树冠中心（用于让叶片朝外、呈圆润树冠） */
+  const crownCenter = V(0, 5.0, 0);
   const leaves = [];
   const addLeafCluster = (p, outDir, count, spread, sMin, sMax) => {
     for (let i = 0; i < count; i++) {
-      const ld = V(rnd2(-1, 1), rnd2(-0.5, 1), rnd2(-1, 1)).normalize()
-        .multiplyScalar(0.85).addScaledVector(outDir, 0.7);
-      ld.y += 0.28; ld.normalize();
-      const off = V(rnd2(-1, 1), rnd2(-1, 1), rnd2(-1, 1)).multiplyScalar(spread);
+      const off = V(rnd2(-1, 1), rnd2(-0.8, 1), rnd2(-1, 1)).multiplyScalar(spread);
+      const lp = p.clone().add(off);
+      /* 朝外法线：以树冠中心为基准，叠加随机偏移，使叶片自然层叠、朝向光 */
+      const outward = lp.clone().sub(crownCenter);
+      if (outward.lengthSq() < 0.25) outward.copy(outDir);
+      outward.normalize();
+      const nrm = outward.clone().multiplyScalar(0.95)
+        .addScaledVector(V(rnd2(-1, 1), rnd2(-0.4, 1), rnd2(-1, 1)).normalize(), 0.55)
+        .addScaledVector(V(0, 1, 0), 0.22)
+        .normalize();
       leaves.push({
-        x: p.x + off.x, y: p.y + off.y, z: p.z + off.z,
-        dx: ld.x, dy: ld.y, dz: ld.z, size: rnd2(sMin, sMax)
+        x: lp.x, y: lp.y, z: lp.z,
+        nx: nrm.x, ny: nrm.y, nz: nrm.z,
+        size: rnd2(sMin, sMax)
       });
     }
   };
@@ -3251,70 +3275,70 @@ function buildRealTree(x, z, scale) {
       const t = (s + 1) / segs;
       const rad1 = r0 + (r1 - r0) * t;
       const sl = len / segs;
-      const jit = depth === 1 ? 0.10 : 0.17;
+      const jit = depth === 1 ? 0.095 : 0.175;
       d.x += rnd2(-jit, jit);
       d.z += rnd2(-jit, jit);
-      d.y += depth === 1 ? rnd2(0.03, 0.14) : rnd2(-0.10, 0.10);
+      d.y += depth === 1 ? rnd2(0.01, 0.11) : rnd2(-0.11, 0.10);
       d.normalize();
       const nxt = cur.clone().addScaledVector(d, sl);
-      addCone(cur, nxt, rad0, rad1, depth === 1 ? 7 : depth === 2 ? 6 : 5);
+      addCone(cur, nxt, rad0, rad1, depth === 1 ? 8 : depth === 2 ? 6 : depth === 3 ? 5 : 4);
       cur = nxt; rad0 = rad1;
       pts.push({ p: cur.clone(), d: d.clone() });
     }
     if (depth >= 1 && depth <= 3) {
-      const childCount = depth === 1 ? 5 : depth === 2 ? 5 : 4;
+      const childCount = depth === 1 ? 5 : 4;
       for (let i = 0; i < childCount; i++) {
-        const pi = Math.min(segs, 1 + Math.floor(i / childCount * segs + rnd2(0, 0.7)));
+        const pi = Math.min(segs, 1 + Math.floor(i / childCount * segs + rnd2(0, 0.75)));
         const bp = pts[pi].p, bd = pts[pi].d;
         const [ba, bb] = basis(bd);
-        const phi = i * 2.39996 + rnd2(-0.55, 0.55);
-        const spread = depth === 1 ? rnd2(0.62, 1.02) : rnd2(0.58, 0.98);
+        const phi = i * 2.39996 + rnd2(-0.60, 0.60);
+        const spread = depth === 1 ? rnd2(0.68, 1.04) : depth === 2 ? rnd2(0.62, 0.98) : rnd2(0.55, 0.92);
         const cd = bd.clone().multiplyScalar(Math.cos(spread))
           .addScaledVector(ba, Math.sin(spread) * Math.cos(phi))
           .addScaledVector(bb, Math.sin(spread) * Math.sin(phi));
-        cd.y += depth === 1 ? 0.30 : 0.24;
+        cd.y += depth === 1 ? 0.30 : 0.26;
         cd.normalize();
-        const clen = depth === 1 ? rnd2(1.55, 2.35)
-          : depth === 2 ? rnd2(0.72, 1.20) : rnd2(0.34, 0.62);
-        const cr0 = depth === 1 ? rnd2(0.050, 0.072)
-          : depth === 2 ? rnd2(0.021, 0.033) : rnd2(0.009, 0.015);
+        const clen = depth === 1 ? rnd2(1.75, 2.55)
+          : depth === 2 ? rnd2(0.82, 1.38) : rnd2(0.40, 0.70);
+        const cr0 = depth === 1 ? rnd2(0.056, 0.080)
+          : depth === 2 ? rnd2(0.024, 0.038) : rnd2(0.010, 0.017);
         grow(bp, cd, clen, cr0, cr0 * 0.34, depth + 1);
       }
-      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, 8, 0.48, 0.20, 0.32);
+      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, 7, 0.46, 0.16, 0.26);
       if (depth === 3) {
-        addLeafCluster(pts[1].p, pts[1].d, 4, 0.28, 0.20, 0.32);
-        addLeafCluster(pts[segs].p, pts[segs].d, 6, 0.38, 0.20, 0.33);
+        addLeafCluster(pts[1].p, pts[1].d, 3, 0.28, 0.16, 0.25);
+        addLeafCluster(pts[segs].p, pts[segs].d, 6, 0.36, 0.16, 0.27);
       }
     } else if (depth === 4) {
-      addLeafCluster(pts[1].p, pts[1].d, 5, 0.30, 0.19, 0.31);
-      addLeafCluster(pts[2].p, pts[2].d, 8, 0.34, 0.19, 0.33);
+      addLeafCluster(pts[1].p, pts[1].d, 6, 0.30, 0.15, 0.25);
+      addLeafCluster(pts[2].p, pts[2].d, 10, 0.36, 0.15, 0.27);
     }
   };
 
-  /* 主干：五段微弯、带收分与根部外扩 */
-  const trunkH = 3.55;
+  /* 主干：五段微弯、带收分与 7 条外扩根 */
+  const trunkH = 3.72;
   let tp = V(0, 0, 0);
   let td = V(rnd2(-0.04, 0.04), 1, rnd2(-0.04, 0.04)).normalize();
   const trunkPts = [{ p: tp.clone(), d: td.clone() }];
   const tSegs = 5;
   for (let s = 0; s < tSegs; s++) {
     const tt = s / tSegs, tt1 = (s + 1) / tSegs;
-    const r0 = 0.43 + (0.24 - 0.43) * tt;
-    const r1 = 0.43 + (0.24 - 0.43) * tt1;
-    td.x += rnd2(-0.035, 0.035);
-    td.z += rnd2(-0.035, 0.035);
-    td.y += rnd2(-0.01, 0.02);
+    const r0 = 0.49 + (0.26 - 0.49) * tt;
+    const r1 = 0.49 + (0.26 - 0.49) * tt1;
+    td.x += rnd2(-0.04, 0.04);
+    td.z += rnd2(-0.04, 0.04);
+    td.y += rnd2(-0.012, 0.024);
     td.normalize();
     const nxt = tp.clone().addScaledVector(td, trunkH / tSegs);
-    addCone(tp, nxt, r0, r1, 8);
+    addCone(tp, nxt, r0, r1, 9);
     tp = nxt;
     trunkPts.push({ p: tp.clone(), d: td.clone() });
   }
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * Math.PI * 2 + rnd2(-0.32, 0.32);
-    const p0 = V(Math.cos(a) * 0.22, 0.36, Math.sin(a) * 0.22);
-    const p1 = V(Math.cos(a) * rnd2(0.62, 0.96), 0.015, Math.sin(a) * rnd2(0.62, 0.96));
-    addCone(p0, p1, 0.135, 0.022, 6);
+  for (let i = 0; i < 7; i++) {
+    const a = i / 7 * Math.PI * 2 + rnd2(-0.3, 0.3);
+    const p0 = V(Math.cos(a) * 0.24, 0.42, Math.sin(a) * 0.24);
+    const p1 = V(Math.cos(a) * rnd2(0.72, 1.12), 0.015, Math.sin(a) * rnd2(0.72, 1.12));
+    addCone(p0, p1, 0.16, 0.02, 6);
   }
   const sampleTrunk = y => {
     for (let i = 0; i < trunkPts.length - 1; i++) {
@@ -3327,17 +3351,22 @@ function buildRealTree(x, z, scale) {
     return { p: trunkPts[trunkPts.length - 1].p.clone(), d: trunkPts[trunkPts.length - 1].d };
   };
 
-  /* 六根主枝：五根侧生斜展 + 一根中央向上 */
-  const nLimb = 6;
-  for (let i = 0; i < nLimb; i++) {
-    const central = i === nLimb - 1;
-    const az = i / 5 * Math.PI * 2 + rnd2(-0.38, 0.38);
-    const hy = central ? trunkH - 0.12 : rnd2(2.05, trunkH - 0.4);
+  /* 七根主枝：六根侧生斜展（分两层高度）+ 一根中央向上 */
+  const nOuter = 6;
+  for (let i = 0; i < nOuter; i++) {
+    const az = i / nOuter * Math.PI * 2 + rnd2(-0.32, 0.32);
+    const hy = i % 2 === 0 ? rnd2(2.0, 2.55) : rnd2(2.75, 3.35);
     const base = sampleTrunk(hy);
-    const spread = central ? rnd2(0.10, 0.25) : rnd2(0.60, 0.96);
+    const spread = rnd2(0.72, 1.04);
     const dir = V(Math.sin(spread) * Math.cos(az), Math.cos(spread), Math.sin(spread) * Math.sin(az)).normalize();
-    const len = central ? rnd2(3.25, 3.85) : rnd2(3.05, 4.0);
-    grow(base.p, dir, len, central ? 0.19 : rnd2(0.165, 0.21), central ? 0.065 : rnd2(0.05, 0.072), 1);
+    const len = rnd2(3.35, 4.15);
+    grow(base.p, dir, len, rnd2(0.185, 0.235), rnd2(0.055, 0.078), 1);
+  }
+  /* 中央主枝 */
+  {
+    const base = sampleTrunk(trunkH - 0.15);
+    const dir = V(rnd2(-0.18, 0.18), 1, rnd2(-0.18, 0.18)).normalize();
+    grow(base.p, dir, rnd2(3.5, 4.2), 0.21, 0.06, 1);
   }
 
   const geo = new THREE.BufferGeometry();
@@ -3353,28 +3382,36 @@ function buildRealTree(x, z, scale) {
 
   const lg = heroLeafGeo();
   const lm = new THREE.MeshStandardMaterial({
-    color: 0xffffff, roughness: 0.62, metalness: 0, side: THREE.DoubleSide
+    color: 0xffffff, roughness: 0.58, metalness: 0, side: THREE.DoubleSide
   });
   const im = new THREE.InstancedMesh(lg, lm, leaves.length);
   const mat = new THREE.Matrix4();
   const pp = new THREE.Vector3();
   const scl = new THREE.Vector3();
   const q = new THREE.Quaternion();
-  const Y = new THREE.Vector3(0, 1, 0);
-  const dirV = new THREE.Vector3();
+  const Z = new THREE.Vector3(0, 0, 1);
+  const nv = new THREE.Vector3();
   const col = new THREE.Color();
   for (let i = 0; i < leaves.length; i++) {
     const lf = leaves[i];
     pp.set(lf.x, lf.y, lf.z);
-    dirV.set(lf.dx, lf.dy, lf.dz).normalize();
-    q.setFromUnitVectors(Y, dirV);
-    const tw = new THREE.Quaternion().setFromAxisAngle(dirV, rnd2(0, Math.PI * 2));
+    nv.set(lf.nx, lf.ny, lf.nz).normalize();
+    /* 叶面法线朝外（屏幕中呈现完整叶面），再绕法线随机旋转与轻微翻卷 */
+    q.setFromUnitVectors(Z, nv);
+    const tw = new THREE.Quaternion().setFromAxisAngle(nv, rnd2(0, Math.PI * 2));
     q.premultiply(tw);
-    scl.set(lf.size * 1.15, lf.size, lf.size * 1.15);
+    scl.set(lf.size * 1.12, lf.size, lf.size * 1.12);
     mat.compose(pp, q, scl);
     im.setMatrixAt(i, mat);
-    const h = clamp(rnd2(0.248, 0.322) + (lf.y > 6 ? 0.008 : 0), 0, 1);
-    col.setHSL(h, rnd2(0.40, 0.64), rnd2(0.17, 0.35));
+    /* 叶色：内层偏深、顶部与新梢偏亮黄绿 */
+    const rad = Math.hypot(lf.x, lf.z);
+    const topness = clamp((lf.y - 4.2) / 5.2, 0, 1);
+    const outer = clamp(rad / 4.8, 0, 1);
+    let hue = rnd2(0.245, 0.312) - outer * 0.010 + topness * 0.008;
+    let sat = rnd2(0.42, 0.66);
+    let lig = rnd2(0.135, 0.245) + outer * 0.070 + topness * 0.055;
+    if (r() < 0.09) { lig += 0.075; hue -= 0.022; sat *= 0.9; }
+    col.setHSL(clamp(hue, 0.205, 0.335), clamp(sat, 0.36, 0.68), clamp(lig, 0.10, 0.45));
     col.convertSRGBToLinear();
     im.setColorAt(i, col);
   }
