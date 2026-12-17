@@ -2539,9 +2539,10 @@ function makeTeachComplex(infos) {
   }
 
   /* ---------- 楼间空地：靠近两栋楼各一排树（避开正门、连廊与厕所） ---------- */
+  let heroTreePicked = false;
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const za = TC.zs[i], zb = TC.zs[i + 1];
-    [za + D / 2 + 2.9, zb - D / 2 - 2.9].forEach(tz => {
+    [za + D / 2 + 2.9, zb - D / 2 - 2.9].forEach((tz, rowIdx) => {
       for (let tx = TC.x - 30; tx <= TC.x + 30; tx += 4.4) {
         if (Math.abs(tx - corrX) < 4.8) continue;
         if (Math.abs(tx - TC.x) < 3.6) continue;
@@ -2552,7 +2553,13 @@ function makeTeachComplex(infos) {
           if (px > f.x0 - 1.3 && px < f.x1 + 1.3 && pz > f.z0 - 1.3 && pz < f.z1 + 1.3) { hitToilet = true; break; }
         }
         if (hitToilet) continue;
-        treeSpots.push({ x: px, z: pz, s: rr(0.82, 1.05) });
+        const spot = { x: px, z: pz, s: rr(0.82, 1.05) };
+        /* 样本树：AB 楼间、靠近 B 楼一排、连廊东侧第一棵（其余树暂保持原样） */
+        if (!heroTreePicked && i === 0 && rowIdx === 1 && tx > corrX + 4) {
+          spot.hero = true;
+          heroTreePicked = true;
+        }
+        treeSpots.push(spot);
       }
     });
   }
@@ -3102,9 +3109,291 @@ function treeRow(x1, z1, x2, z2, n, jitter, s) {
   }
 }
 
+/* ================== 写实样本树：真实枝干 + 逐片树叶 ================== */
+let _heroBarkMat = null;
+function heroBarkMat() {
+  if (_heroBarkMat) return _heroBarkMat;
+  const [c, x] = cv(128, 256);
+  const g = x.createLinearGradient(0, 0, 128, 0);
+  g.addColorStop(0, '#5c4a3a');
+  g.addColorStop(0.42, '#7a6550');
+  g.addColorStop(0.78, '#574636');
+  g.addColorStop(1, '#6d5945');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 256);
+  for (let i = 0; i < 95; i++) {
+    const px = Math.random() * 128;
+    const py = Math.random() * 256;
+    const len = 22 + Math.random() * 92;
+    const w = 1 + Math.random() * 3.2;
+    x.strokeStyle = Math.random() < 0.55
+      ? `rgba(32,23,15,${0.13 + Math.random() * 0.3})`
+      : `rgba(176,154,126,${0.10 + Math.random() * 0.22})`;
+    x.lineWidth = w;
+    x.beginPath();
+    x.moveTo(px, py);
+    x.bezierCurveTo(px + (Math.random() - 0.5) * 10, py + len * 0.35,
+      px + (Math.random() - 0.5) * 12, py + len * 0.7, px + (Math.random() - 0.5) * 8, py + len);
+    x.stroke();
+  }
+  for (let i = 0; i < 150; i++) {
+    x.fillStyle = `rgba(40,30,22,${0.09 + Math.random() * 0.2})`;
+    x.beginPath();
+    x.ellipse(Math.random() * 128, Math.random() * 256, 1 + Math.random() * 2.3, 2 + Math.random() * 5, 0, 0, Math.PI * 2);
+    x.fill();
+  }
+  const t = baseTexture(c).clone();
+  t.repeat.set(1, 1);
+  t.needsUpdate = true;
+  _heroBarkMat = new THREE.MeshStandardMaterial({
+    map: t, bumpMap: t, bumpScale: 0.04,
+    color: 0xffffff, roughness: 0.96, metalness: 0,
+    side: THREE.DoubleSide
+  });
+  return _heroBarkMat;
+}
+
+let _heroLeafGeo = null;
+function heroLeafGeo() {
+  if (_heroLeafGeo) return _heroLeafGeo;
+  /* 单片叶：中脉微折、边缘略起，呈自然卵形（单位尺寸约 1.05） */
+  const v = [
+    0, -0.5, 0,
+    -0.285, -0.20, 0.05,
+    0.285, -0.20, 0.05,
+    0, -0.02, 0,
+    -0.215, 0.22, 0.038,
+    0.215, 0.22, 0.038,
+    0, 0.55, 0
+  ];
+  const idx = [
+    0, 1, 3, 1, 4, 3, 3, 4, 6,
+    0, 3, 2, 2, 3, 5, 3, 5, 6
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([
+    0.5, 0, 0.05, 0.3, 0.95, 0.3, 0.5, 0.5, 0.12, 0.72, 0.88, 0.72, 0.5, 1
+  ], 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  _heroLeafGeo = geo;
+  return geo;
+}
+
+function buildRealTree(x, z, scale) {
+  const k = scale || 1;
+  const group = new THREE.Group();
+  group.position.set(x, 0, z);
+
+  let seed = ((Math.imul((x * 1000) | 0, 73856093) ^ Math.imul((z * 1000) | 0, 19349663)) >>> 0) || 123456789;
+  const r = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const rnd2 = (a, b) => a + r() * (b - a);
+  const V = (vx, vy, vz) => new THREE.Vector3(vx, vy, vz);
+
+  const pos = [], nor = [], uv = [], idx = [];
+  let vc = 0;
+  const addCone = (p0, p1, r0, r1, radial) => {
+    const dx = p1.x - p0.x, dy = p1.y - p0.y, dz = p1.z - p0.z;
+    const len = Math.hypot(dx, dy, dz);
+    if (len < 1e-4) return;
+    const dxn = dx / len, dyn = dy / len, dzn = dz / len;
+    let ux = 0, uy = 1, uz = 0;
+    if (Math.abs(dyn) > 0.92) { ux = 1; uy = 0; uz = 0; }
+    let ax = dyn * uz - dzn * uy, ay = dzn * ux - dxn * uz, az = dxn * uy - dyn * ux;
+    let al = Math.hypot(ax, ay, az) || 1; ax /= al; ay /= al; az /= al;
+    const bx = dyn * az - dzn * ay, by = dzn * ax - dxn * az, bz = dxn * ay - dyn * ax;
+    const base = vc;
+    for (let i = 0; i <= radial; i++) {
+      const ang = i / radial * Math.PI * 2;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      const nx = ax * ca + bx * sa, ny = ay * ca + by * sa, nz = az * ca + bz * sa;
+      pos.push(p0.x + nx * r0, p0.y + ny * r0, p0.z + nz * r0);
+      nor.push(nx, ny, nz);
+      uv.push(i / radial * 2.2, 0);
+      pos.push(p1.x + nx * r1, p1.y + ny * r1, p1.z + nz * r1);
+      nor.push(nx, ny, nz);
+      uv.push(i / radial * 2.2, len * 1.8);
+    }
+    for (let i = 0; i < radial; i++) {
+      const a = base + i * 2, b = a + 1, c = a + 2, d = a + 3;
+      idx.push(a, b, c, b, d, c);
+    }
+    vc += (radial + 1) * 2;
+  };
+  const basis = d => {
+    const up = Math.abs(d.y) > 0.9 ? V(1, 0, 0) : V(0, 1, 0);
+    const a = V(0, 0, 0).crossVectors(d, up).normalize();
+    const b = V(0, 0, 0).crossVectors(d, a).normalize();
+    return [a, b];
+  };
+
+  const leaves = [];
+  const addLeafCluster = (p, outDir, count, spread, sMin, sMax) => {
+    for (let i = 0; i < count; i++) {
+      const ld = V(rnd2(-1, 1), rnd2(-0.5, 1), rnd2(-1, 1)).normalize()
+        .multiplyScalar(0.85).addScaledVector(outDir, 0.7);
+      ld.y += 0.28; ld.normalize();
+      const off = V(rnd2(-1, 1), rnd2(-1, 1), rnd2(-1, 1)).multiplyScalar(spread);
+      leaves.push({
+        x: p.x + off.x, y: p.y + off.y, z: p.z + off.z,
+        dx: ld.x, dy: ld.y, dz: ld.z, size: rnd2(sMin, sMax)
+      });
+    }
+  };
+
+  const grow = (p0, dir0, len, r0, r1, depth) => {
+    const segs = depth === 1 ? 3 : 2;
+    let cur = p0.clone();
+    let d = dir0.clone().normalize();
+    let rad0 = r0;
+    const pts = [{ p: cur.clone(), d: d.clone() }];
+    for (let s = 0; s < segs; s++) {
+      const t = (s + 1) / segs;
+      const rad1 = r0 + (r1 - r0) * t;
+      const sl = len / segs;
+      const jit = depth === 1 ? 0.10 : 0.17;
+      d.x += rnd2(-jit, jit);
+      d.z += rnd2(-jit, jit);
+      d.y += depth === 1 ? rnd2(0.03, 0.14) : rnd2(-0.10, 0.10);
+      d.normalize();
+      const nxt = cur.clone().addScaledVector(d, sl);
+      addCone(cur, nxt, rad0, rad1, depth === 1 ? 7 : depth === 2 ? 6 : 5);
+      cur = nxt; rad0 = rad1;
+      pts.push({ p: cur.clone(), d: d.clone() });
+    }
+    if (depth >= 1 && depth <= 3) {
+      const childCount = depth === 1 ? 5 : depth === 2 ? 5 : 4;
+      for (let i = 0; i < childCount; i++) {
+        const pi = Math.min(segs, 1 + Math.floor(i / childCount * segs + rnd2(0, 0.7)));
+        const bp = pts[pi].p, bd = pts[pi].d;
+        const [ba, bb] = basis(bd);
+        const phi = i * 2.39996 + rnd2(-0.55, 0.55);
+        const spread = depth === 1 ? rnd2(0.62, 1.02) : rnd2(0.58, 0.98);
+        const cd = bd.clone().multiplyScalar(Math.cos(spread))
+          .addScaledVector(ba, Math.sin(spread) * Math.cos(phi))
+          .addScaledVector(bb, Math.sin(spread) * Math.sin(phi));
+        cd.y += depth === 1 ? 0.30 : 0.24;
+        cd.normalize();
+        const clen = depth === 1 ? rnd2(1.55, 2.35)
+          : depth === 2 ? rnd2(0.72, 1.20) : rnd2(0.34, 0.62);
+        const cr0 = depth === 1 ? rnd2(0.050, 0.072)
+          : depth === 2 ? rnd2(0.021, 0.033) : rnd2(0.009, 0.015);
+        grow(bp, cd, clen, cr0, cr0 * 0.34, depth + 1);
+      }
+      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, 8, 0.48, 0.20, 0.32);
+      if (depth === 3) {
+        addLeafCluster(pts[1].p, pts[1].d, 4, 0.28, 0.20, 0.32);
+        addLeafCluster(pts[segs].p, pts[segs].d, 6, 0.38, 0.20, 0.33);
+      }
+    } else if (depth === 4) {
+      addLeafCluster(pts[1].p, pts[1].d, 5, 0.30, 0.19, 0.31);
+      addLeafCluster(pts[2].p, pts[2].d, 8, 0.34, 0.19, 0.33);
+    }
+  };
+
+  /* 主干：五段微弯、带收分与根部外扩 */
+  const trunkH = 3.55;
+  let tp = V(0, 0, 0);
+  let td = V(rnd2(-0.04, 0.04), 1, rnd2(-0.04, 0.04)).normalize();
+  const trunkPts = [{ p: tp.clone(), d: td.clone() }];
+  const tSegs = 5;
+  for (let s = 0; s < tSegs; s++) {
+    const tt = s / tSegs, tt1 = (s + 1) / tSegs;
+    const r0 = 0.43 + (0.24 - 0.43) * tt;
+    const r1 = 0.43 + (0.24 - 0.43) * tt1;
+    td.x += rnd2(-0.035, 0.035);
+    td.z += rnd2(-0.035, 0.035);
+    td.y += rnd2(-0.01, 0.02);
+    td.normalize();
+    const nxt = tp.clone().addScaledVector(td, trunkH / tSegs);
+    addCone(tp, nxt, r0, r1, 8);
+    tp = nxt;
+    trunkPts.push({ p: tp.clone(), d: td.clone() });
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = i / 6 * Math.PI * 2 + rnd2(-0.32, 0.32);
+    const p0 = V(Math.cos(a) * 0.22, 0.36, Math.sin(a) * 0.22);
+    const p1 = V(Math.cos(a) * rnd2(0.62, 0.96), 0.015, Math.sin(a) * rnd2(0.62, 0.96));
+    addCone(p0, p1, 0.135, 0.022, 6);
+  }
+  const sampleTrunk = y => {
+    for (let i = 0; i < trunkPts.length - 1; i++) {
+      const a = trunkPts[i].p, b = trunkPts[i + 1].p;
+      if (y <= b.y || i === trunkPts.length - 2) {
+        const t = clamp((y - a.y) / Math.max(0.001, b.y - a.y), 0, 1);
+        return { p: V(0, 0, 0).lerpVectors(a, b, t), d: trunkPts[i + 1].d };
+      }
+    }
+    return { p: trunkPts[trunkPts.length - 1].p.clone(), d: trunkPts[trunkPts.length - 1].d };
+  };
+
+  /* 六根主枝：五根侧生斜展 + 一根中央向上 */
+  const nLimb = 6;
+  for (let i = 0; i < nLimb; i++) {
+    const central = i === nLimb - 1;
+    const az = i / 5 * Math.PI * 2 + rnd2(-0.38, 0.38);
+    const hy = central ? trunkH - 0.12 : rnd2(2.05, trunkH - 0.4);
+    const base = sampleTrunk(hy);
+    const spread = central ? rnd2(0.10, 0.25) : rnd2(0.60, 0.96);
+    const dir = V(Math.sin(spread) * Math.cos(az), Math.cos(spread), Math.sin(spread) * Math.sin(az)).normalize();
+    const len = central ? rnd2(3.25, 3.85) : rnd2(3.05, 4.0);
+    grow(base.p, dir, len, central ? 0.19 : rnd2(0.165, 0.21), central ? 0.065 : rnd2(0.05, 0.072), 1);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeBoundingSphere();
+  const branches = new THREE.Mesh(geo, heroBarkMat());
+  branches.castShadow = true;
+  branches.receiveShadow = true;
+  group.add(branches);
+
+  const lg = heroLeafGeo();
+  const lm = new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 0.62, metalness: 0, side: THREE.DoubleSide
+  });
+  const im = new THREE.InstancedMesh(lg, lm, leaves.length);
+  const mat = new THREE.Matrix4();
+  const pp = new THREE.Vector3();
+  const scl = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const Y = new THREE.Vector3(0, 1, 0);
+  const dirV = new THREE.Vector3();
+  const col = new THREE.Color();
+  for (let i = 0; i < leaves.length; i++) {
+    const lf = leaves[i];
+    pp.set(lf.x, lf.y, lf.z);
+    dirV.set(lf.dx, lf.dy, lf.dz).normalize();
+    q.setFromUnitVectors(Y, dirV);
+    const tw = new THREE.Quaternion().setFromAxisAngle(dirV, rnd2(0, Math.PI * 2));
+    q.premultiply(tw);
+    scl.set(lf.size * 1.15, lf.size, lf.size * 1.15);
+    mat.compose(pp, q, scl);
+    im.setMatrixAt(i, mat);
+    const h = clamp(rnd2(0.248, 0.322) + (lf.y > 6 ? 0.008 : 0), 0, 1);
+    col.setHSL(h, rnd2(0.40, 0.64), rnd2(0.17, 0.35));
+    col.convertSRGBToLinear();
+    im.setColorAt(i, col);
+  }
+  im.instanceMatrix.needsUpdate = true;
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  im.castShadow = true;
+  im.receiveShadow = true;
+  im.frustumCulled = false;
+  group.add(im);
+
+  group.scale.setScalar(k);
+  scene.add(group);
+  return leaves.length;
+}
+
 function buildTrees() {
-  const n = treeSpots.length;
-  if (!n) return;
+  const heroSpots = treeSpots.filter(t => t.hero);
+  const normalSpots = treeSpots.filter(t => !t.hero);
+  const n = normalSpots.length;
 
   const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 1, 6);
   trunkGeo.translate(0, 0.5, 0);
@@ -3113,72 +3402,80 @@ function buildTrees() {
     const pa = crownGeo.attributes.position;
     for (let i = 0; i < pa.count; i++) {
       const vx = pa.getX(i), vy = pa.getY(i), vz = pa.getZ(i);
-      const k = 1 + Math.sin(vx * 4.7 + vy * 6.3 + vz * 3.1) * 0.11 + Math.sin(vy * 9.1) * 0.06;
-      pa.setXYZ(i, vx * k, vy * k, vz * k);
+      const kk = 1 + Math.sin(vx * 4.7 + vy * 6.3 + vz * 3.1) * 0.11 + Math.sin(vy * 9.1) * 0.06;
+      pa.setXYZ(i, vx * kk, vy * kk, vz * kk);
     }
     crownGeo.computeVertexNormals();
   }
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, MATS.trunk, n);
-  const crowns = new THREE.InstancedMesh(crownGeo, MATS.crown, n * 2);
-  trunks.castShadow = true; trunks.receiveShadow = true;
-  crowns.castShadow = true; crowns.receiveShadow = true;
+  if (n > 0) {
+    const trunks = new THREE.InstancedMesh(trunkGeo, MATS.trunk, n);
+    const crowns = new THREE.InstancedMesh(crownGeo, MATS.crown, n * 2);
+    trunks.castShadow = true; trunks.receiveShadow = true;
+    crowns.castShadow = true; crowns.receiveShadow = true;
 
-  const m = new THREE.Matrix4();
-  const q = new THREE.Quaternion();
-  const e = new THREE.Euler();
-  const p = new THREE.Vector3();
-  const sc = new THREE.Vector3();
-  const col = new THREE.Color();
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const p = new THREE.Vector3();
+    const sc = new THREE.Vector3();
+    const col = new THREE.Color();
 
-  let ci = 0;
-  for (let i = 0; i < n; i++) {
-    const t = treeSpots[i];
-    const ty = t.t || 0;   // 0 普通 / 1 银杏 / 2 梧桐
-    const hgt = (ty === 2 ? rr(11.8, 14.6) : ty === 1 ? rr(8.4, 11.4) : rr(8.6, 13.4)) * t.s;
-    const trunkH = hgt * (ty === 2 ? 0.42 : 0.47);
-    const cr = hgt * (ty === 2 ? 0.27 : ty === 1 ? 0.27 : 0.285);
+    let ci = 0;
+    for (let i = 0; i < n; i++) {
+      const t = normalSpots[i];
+      const ty = t.t || 0;   // 0 普通 / 1 银杏 / 2 梧桐
+      const hgt = (ty === 2 ? rr(11.8, 14.6) : ty === 1 ? rr(8.4, 11.4) : rr(8.6, 13.4)) * t.s;
+      const trunkH = hgt * (ty === 2 ? 0.42 : 0.47);
+      const cr = hgt * (ty === 2 ? 0.27 : ty === 1 ? 0.27 : 0.285);
 
-    p.set(t.x, 0, t.z);
-    sc.set(1, trunkH, 1);
-    q.identity();
-    m.compose(p, q, sc);
-    trunks.setMatrixAt(i, m);
+      p.set(t.x, 0, t.z);
+      sc.set(1, trunkH, 1);
+      q.identity();
+      m.compose(p, q, sc);
+      trunks.setMatrixAt(i, m);
 
-    /* 主冠 */
-    p.set(t.x, trunkH + cr * 0.80, t.z);
-    sc.set(cr * rr(0.9, 1.1), cr * rr(0.95, 1.15), cr * rr(0.9, 1.1));
-    e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
-    q.setFromEuler(e);
-    m.compose(p, q, sc);
-    crowns.setMatrixAt(ci, m);
-    if (ty === 1) col.setHSL(0.128 + rr(-0.010, 0.010), rr(0.66, 0.80), rr(0.45, 0.52));
-    else if (ty === 2) col.setHSL(0.270 + rr(-0.018, 0.018), rr(0.46, 0.58), rr(0.195, 0.250));
-    else col.setHSL(0.272 + rr(-0.026, 0.026), rr(0.36, 0.52), rr(0.165, 0.235));
-    col.convertSRGBToLinear();
-    crowns.setColorAt(ci, col);
-    ci++;
+      /* 主冠 */
+      p.set(t.x, trunkH + cr * 0.80, t.z);
+      sc.set(cr * rr(0.9, 1.1), cr * rr(0.95, 1.15), cr * rr(0.9, 1.1));
+      e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
+      q.setFromEuler(e);
+      m.compose(p, q, sc);
+      crowns.setMatrixAt(ci, m);
+      if (ty === 1) col.setHSL(0.128 + rr(-0.010, 0.010), rr(0.66, 0.80), rr(0.45, 0.52));
+      else if (ty === 2) col.setHSL(0.270 + rr(-0.018, 0.018), rr(0.46, 0.58), rr(0.195, 0.250));
+      else col.setHSL(0.272 + rr(-0.026, 0.026), rr(0.36, 0.52), rr(0.165, 0.235));
+      col.convertSRGBToLinear();
+      crowns.setColorAt(ci, col);
+      ci++;
 
-    /* 副冠 */
-    p.set(t.x + rr(-1.1, 1.1), trunkH + cr * 1.45, t.z + rr(-1.1, 1.1));
-    sc.set(cr * rr(0.55, 0.75), cr * rr(0.55, 0.8), cr * rr(0.55, 0.75));
-    e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
-    q.setFromEuler(e);
-    m.compose(p, q, sc);
-    crowns.setMatrixAt(ci, m);
-    if (ty === 1) col.setHSL(0.134 + rr(-0.010, 0.010), rr(0.68, 0.82), rr(0.48, 0.55));
-    else if (ty === 2) col.setHSL(0.276 + rr(-0.018, 0.018), rr(0.48, 0.60), rr(0.215, 0.268));
-    else col.setHSL(0.280 + rr(-0.024, 0.024), rr(0.38, 0.54), rr(0.185, 0.255));
-    col.convertSRGBToLinear();
-    crowns.setColorAt(ci, col);
-    ci++;
+      /* 副冠 */
+      p.set(t.x + rr(-1.1, 1.1), trunkH + cr * 1.45, t.z + rr(-1.1, 1.1));
+      sc.set(cr * rr(0.55, 0.75), cr * rr(0.55, 0.8), cr * rr(0.55, 0.75));
+      e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
+      q.setFromEuler(e);
+      m.compose(p, q, sc);
+      crowns.setMatrixAt(ci, m);
+      if (ty === 1) col.setHSL(0.134 + rr(-0.010, 0.010), rr(0.68, 0.82), rr(0.48, 0.55));
+      else if (ty === 2) col.setHSL(0.276 + rr(-0.018, 0.018), rr(0.48, 0.60), rr(0.215, 0.268));
+      else col.setHSL(0.280 + rr(-0.024, 0.024), rr(0.38, 0.54), rr(0.185, 0.255));
+      col.convertSRGBToLinear();
+      crowns.setColorAt(ci, col);
+      ci++;
+    }
+
+    crowns.instanceMatrix.needsUpdate = true;
+    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
+
+    scene.add(trunks);
+    scene.add(crowns);
   }
 
-  crowns.instanceMatrix.needsUpdate = true;
-  if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-
-  scene.add(trunks);
-  scene.add(crowns);
+  /* 样本树（仅此一棵使用写实建模，其余仍为低模实例） */
+  heroSpots.forEach(t => {
+    const cnt = buildRealTree(t.x, t.z, (t.s || 1) * 1.12);
+    console.log('[hero tree]', t.x.toFixed(2), t.z.toFixed(2), 'leaves', cnt);
+  });
 }
 
 /* ================== 围墙 ================== */
