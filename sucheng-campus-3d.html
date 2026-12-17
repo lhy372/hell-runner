@@ -59,7 +59,7 @@
   .v-btn{
     appearance:none;border:0;cursor:pointer;font-family:inherit;
     padding:9px 15px;border-radius:9px;font-size:12.5px;letter-spacing:1.2px;
-    color:var(--muted);background:transparent;transition:.22s;white-space:nowrap;
+    color:var(--muted);background:transparent;transition:.22s;white-space:nowrap;touch-action:manipulation;
   }
   .v-btn:hover{color:var(--text);background:rgba(255,255,255,.06)}
   .v-btn.active{color:#21170a;background:linear-gradient(150deg,#edd6a2,#d3ab68);font-weight:600;
@@ -75,7 +75,7 @@
   .icon-btn{
     appearance:none;border:1px solid var(--line-strong);background:rgba(255,255,255,.04);
     width:34px;height:34px;border-radius:9px;color:var(--muted);cursor:pointer;
-    display:grid;place-items:center;font-size:15px;transition:.22s;flex:none;
+    display:grid;place-items:center;font-size:15px;transition:.22s;flex:none;touch-action:manipulation;
   }
   .icon-btn:hover{color:var(--text);border-color:var(--gold-dim);background:rgba(226,192,132,.12)}
   .icon-btn.on{color:#21170a;background:linear-gradient(150deg,#edd6a2,#d3ab68);border-color:transparent}
@@ -191,9 +191,19 @@
 
   /* ---------- 沙盘总览模式 ---------- */
   #sandboxBtn{
-    border:1px solid rgba(226,192,132,.38);color:var(--gold);
+    position:fixed;right:26px;bottom:92px;z-index:17;
+    appearance:none;cursor:pointer;font-family:inherit;touch-action:manipulation;
+    padding:9px 17px;border-radius:12px;font-size:12.5px;letter-spacing:1.6px;
+    color:var(--gold);background:linear-gradient(135deg,rgba(20,28,40,.86),rgba(12,17,25,.72));
+    border:1px solid rgba(226,192,132,.38);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:var(--shadow);
+    transition:.2s;
   }
+  #sandboxBtn:hover{background:rgba(226,192,132,.16);border-color:var(--gold)}
   #sandboxBtn.active{color:#21170a;background:linear-gradient(150deg,#edd6a2,#d3ab68);border-color:transparent;font-weight:600}
+  @media (orientation: landscape) and (max-height: 560px){
+    #sandboxBtn{right:calc(16px + env(safe-area-inset-right));bottom:62px;padding:7px 13px;font-size:11px;border-radius:10px;letter-spacing:1px}
+  }
   #sandTip{
     position:fixed;left:50%;bottom:26px;transform:translateX(-50%);z-index:16;
     font-size:11px;letter-spacing:1.4px;color:rgba(195,210,228,.78);
@@ -386,7 +396,6 @@
     <button class="v-btn" data-view="mingde">明德楼</button>
     <button class="v-btn" data-view="track">操场</button>
     <button class="v-btn" data-view="north">北门</button>
-    <button class="v-btn" id="sandboxBtn" type="button" title="切换到校园沙盘总览">沙盘</button>
   </nav>
 
   <div class="timebar">
@@ -426,6 +435,7 @@
 </div>
 <div id="rotHint">建议横屏游玩 · 点右下角按钮可全屏横屏</div>
 <div id="sandTip">拖动旋转沙盘 · 双指/滚轮缩放 · 点击建筑查看详情</div>
+<button id="sandboxBtn" type="button" title="切换到校园沙盘总览">沙盘</button>
 
 <div id="loader">
   <div class="ld">
@@ -496,6 +506,7 @@ let ctrl = null;
 let sandboxMode = false;
 let sandboxLastView = 'aerial';
 const sand = { az: 0.36, el: 0.78, dist: 560, tx: 30, ty: 6, tz: 120, last: 0 };
+let resetLookHook = null;
 
 /* 第一人称状态：人眼高度、碰撞体 */
 const EYE_H = 1.68;
@@ -752,23 +763,143 @@ function facadeCanvas(style) {
   e.fillRect(wx + ww / 2 - 1.5, wy, 3, wh);
   e.fillRect(wx, wy + wh * 0.42, ww, 2.5);
 
+  /* 单块砖色差 */
+  for (let y = 0, row = 0; y < H; y += bh, row++) {
+    const off = (row % 2) * (bw / 2);
+    for (let x = off - bw; x < W; x += bw) {
+      const x0 = Math.max(0, x + 1), x1 = Math.min(W, x + bw - 1);
+      if (x1 - x0 < 2) continue;
+      const v = Math.random();
+      if (v < 0.36) a.fillStyle = `rgba(0,0,0,${0.03 + Math.random() * 0.06})`;
+      else if (v > 0.72) a.fillStyle = `rgba(255,235,215,${0.02 + Math.random() * 0.055})`;
+      else continue;
+      a.fillRect(x0, y + 0.5, x1 - x0, bh - 2);
+    }
+  }
+  /* 雨水流痕与窗下污渍 */
+  for (let k = 0; k < 26; k++) {
+    const sx = Math.random() * W, sy = Math.random() * H * 0.62, sl = 22 + Math.random() * 82;
+    const gg = a.createLinearGradient(0, sy, 0, sy + sl);
+    gg.addColorStop(0, `rgba(30,22,16,${0.03 + Math.random() * 0.07})`);
+    gg.addColorStop(1, 'rgba(30,22,16,0)');
+    a.fillStyle = gg;
+    a.fillRect(sx, sy, 1.5 + Math.random() * 3, sl);
+  }
+  const wsG = a.createLinearGradient(0, wy + wh + 8, 0, wy + wh + 46);
+  wsG.addColorStop(0, 'rgba(25,18,12,.14)');
+  wsG.addColorStop(1, 'rgba(25,18,12,0)');
+  a.fillStyle = wsG;
+  a.fillRect(wx - 4, wy + wh + 8, ww + 8, 38);
+  /* 窗内窗帘与室内暗部 */
+  a.fillStyle = 'rgba(225,220,205,.18)';
+  a.fillRect(wx + 4, wy + 3, ww * 0.18, wh - 6);
+  a.fillStyle = 'rgba(15,20,26,.22)';
+  a.fillRect(wx + ww * 0.68, wy + wh * 0.58, ww * 0.28, wh * 0.42);
+
   const pair = { albedo: ac, emissive: ec };
   facadeCache.set(style, pair);
   return pair;
 }
 
+const facadeBumpCache = new Map();
+function facadeBumpCanvas(style) {
+  if (facadeBumpCache.has(style)) return facadeBumpCache.get(style);
+  const W = 256, H = 232;
+  const [bc, b] = cv(W, H);
+  b.fillStyle = '#ababab'; b.fillRect(0, 0, W, H);
+  const bh = 8, bw = 30;
+  for (let y = 0, row = 0; y < H; y += bh, row++) {
+    b.fillStyle = row % 2 ? '#bdbdbd' : '#a9a9a9';
+    b.fillRect(0, y, W, bh - 2);
+    b.fillStyle = '#565656';
+    b.fillRect(0, y + bh - 2, W, 2);
+    const off = (row % 2) * (bw / 2);
+    for (let x = off - bw; x < W; x += bw) {
+      const v = 150 + Math.floor(Math.random() * 68);
+      b.fillStyle = `rgb(${v},${v},${v})`;
+      b.fillRect(x + 1, y + 1, bw - 2, bh - 3);
+    }
+  }
+  const p = paletteBump(style);
+  if (p.pillar) { b.fillStyle = '#ececec'; b.fillRect(0, 0, 11, H); }
+  b.fillStyle = '#8a8a8a'; b.fillRect(80, 78, 96, 84);
+  b.fillStyle = '#f2f2f2';
+  b.fillRect(77, 75, 102, 4); b.fillRect(77, 75, 4, 90);
+  b.fillRect(175, 75, 4, 90); b.fillRect(77, 159, 102, 4);
+  b.fillStyle = '#d8d8d8'; b.fillRect(0, H - 7, W, 7);
+  facadeBumpCache.set(style, bc);
+  return bc;
+}
+function paletteBump(style) {
+  return { pillar: style === 'brick' || style === 'brick3' || style === 'brick2' ? style !== 'brick2' : false };
+}
 function facadeMaterial(style, cols, floors, tint) {
   const p = facadeCanvas(style);
+  const bt = tex(facadeBumpCanvas(style), cols, floors);
+  bt.colorSpace = THREE.NoColorSpace;
+  bt.needsUpdate = true;
   const m = new THREE.MeshStandardMaterial({
     map: tex(p.albedo, cols, floors),
     emissiveMap: tex(p.emissive, cols, floors),
     emissive: 0xffffff,
     emissiveIntensity: 0,
     color: tint || 0xffffff,
-    roughness: 0.93,
-    metalness: 0.0
+    roughness: 0.9,
+    metalness: 0.02,
+    bumpMap: bt,
+    bumpScale: 0.028
   });
   windowMats.push(m);
+  return m;
+}
+
+/* 屋面瓦纹理与材质（所有建筑屋面共用，带瓦垄细节与凹凸） */
+let _roofTileTex = null;
+const _roofMatCache = new Map();
+function roofTileTexture() {
+  if (_roofTileTex) return _roofTileTex;
+  const [c, x] = cv(128, 128);
+  x.fillStyle = '#d2d2d2'; x.fillRect(0, 0, 128, 128);
+  const rows = 14, cols = 12;
+  const th = 128 / rows, tw = 128 / cols;
+  for (let r = 0; r < rows; r++) {
+    const y = r * th;
+    const off = (r % 2) * tw * 0.5;
+    for (let i = -1; i <= cols; i++) {
+      const xx = i * tw + off;
+      const v = 150 + Math.floor(Math.random() * 62);
+      x.fillStyle = `rgb(${v},${v},${v})`;
+      x.beginPath();
+      x.moveTo(xx, y);
+      x.lineTo(xx + tw, y);
+      x.lineTo(xx + tw, y + th - 2);
+      x.quadraticCurveTo(xx + tw * 0.5, y + th + 3, xx, y + th - 2);
+      x.closePath(); x.fill();
+      x.strokeStyle = 'rgba(40,40,40,.45)';
+      x.lineWidth = 1;
+      x.beginPath(); x.moveTo(xx, y + th - 2); x.lineTo(xx, y); x.stroke();
+    }
+    x.fillStyle = 'rgba(30,30,30,.35)';
+    x.fillRect(0, y + th - 2.5, 128, 2.5);
+  }
+  const t = baseTexture(c).clone();
+  t.repeat.set(5, 4); t.needsUpdate = true;
+  _roofTileTex = t;
+  return t;
+}
+function roofMaterial(colorHex) {
+  const key = colorHex >>> 0;
+  if (_roofMatCache.has(key)) return _roofMatCache.get(key);
+  const t = roofTileTexture().clone();
+  t.needsUpdate = true;
+  const bt = t.clone();
+  bt.colorSpace = THREE.NoColorSpace;
+  bt.needsUpdate = true;
+  const m = new THREE.MeshStandardMaterial({
+    color: colorHex, map: t, bumpMap: bt, bumpScale: 0.035,
+    roughness: 0.84, metalness: 0.03
+  });
+  _roofMatCache.set(key, m);
   return m;
 }
 
@@ -1021,8 +1152,8 @@ function initMats() {
   MATS.brick = new THREE.MeshStandardMaterial({ color: 0x9d4030, roughness: 0.95 });
   MATS.brickLight = new THREE.MeshStandardMaterial({ color: 0xb0563c, roughness: 0.95 });
   MATS.coping = new THREE.MeshStandardMaterial({ color: 0xcfc7b6, roughness: 0.92 });
-  MATS.roofTile = new THREE.MeshStandardMaterial({ color: 0x414b48, roughness: 0.9 });
-  MATS.roofDark = new THREE.MeshStandardMaterial({ color: 0x3c4642, roughness: 0.9 });
+  MATS.roofTile = roofMaterial(0x414b48);
+  MATS.roofDark = roofMaterial(0x3c4642);
   MATS.roofGray = new THREE.MeshStandardMaterial({ color: 0x6b7478, roughness: 0.8 });
   MATS.glass = new THREE.MeshStandardMaterial({ color: 0x2c3e4d, roughness: 0.18, metalness: 0.55 });
   MATS.metal = new THREE.MeshStandardMaterial({ color: 0x8d949a, roughness: 0.45, metalness: 0.75 });
@@ -1094,7 +1225,7 @@ function makeBuilding(o) {
 
   const matF = facadeMaterial(style, Math.max(2, Math.round(w / 4.2)), floors, tint);
   const matS = facadeMaterial(style, Math.max(2, Math.round(d / 4.2)), floors, tint);
-  const matR = new THREE.MeshStandardMaterial({ color: roofColor, roughness: 0.88 });
+  const matR = roofMaterial(roofColor);
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [matS, matS, matR, matR, matF, matF]);
   body.position.y = h / 2;
@@ -1554,24 +1685,30 @@ function mingdeFrontCanvas() {
 
 function makeMingde() {
   const G = new THREE.Group();
-  /* 与求真楼南北对齐（同一 x=86 轴线），位于求真楼北侧；主入口（台阶 / 三连拱窗 / 楼名）朝西，正对中轴广场 */
-  G.position.set(90, 0, 171);
+  /* 与求真楼南北对齐（同一 x=86 轴线），位于求真楼南侧；主入口（台阶 / 三连拱窗 / 楼名）朝西，正对中轴广场 */
+  G.position.set(90, 0, 240);
   G.rotation.y = -Math.PI / 2;
 
   const W = 56, D = 50, H = 19.0;
 
   const front = mingdeFrontCanvas();
+  const mdBump = tex(facadeBumpCanvas('brick'), 14, 4);
+  mdBump.colorSpace = THREE.NoColorSpace;
+  mdBump.needsUpdate = true;
   const matF = new THREE.MeshStandardMaterial({
     map: tex(front.albedo, 1, 1),
     emissiveMap: tex(front.emissive, 1, 1),
     emissive: 0xffffff,
     emissiveIntensity: 0,
-    roughness: 0.92
+    roughness: 0.9,
+    metalness: 0.02,
+    bumpMap: mdBump,
+    bumpScale: 0.026
   });
   matF.userData.glowScale = 0.42;
   windowMats.push(matF);
   const matS = facadeMaterial('brick', Math.round(D / 4.2), 4);
-  const matR = new THREE.MeshStandardMaterial({ color: 0x6d7478, roughness: 0.85 });
+  const matR = roofMaterial(0x6d7478);
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), [matS, matS, matR, matR, matF, matF]);
   body.position.y = H / 2;
@@ -1634,7 +1771,7 @@ function makeMingde() {
   G.userData.info = {
     tag: 'ADMIN',
     title: '明德楼 · 行政楼',
-    desc: '取"大学之道，在明明德"。四层红砖立面，中央三连拱窗贯通两层，拱顶悬金色楼名。主入口朝西，正对校园中轴广场，与求真楼南北对齐。校长室、教务处、政教处与档案室所在地，门厅设校务公开栏与荣誉墙。',
+    desc: '取"大学之道，在明明德"。四层红砖立面，中央三连拱窗贯通两层，拱顶悬金色楼名。主入口朝西，正对校园中轴广场，位于求真楼南侧，与求真楼南北对齐。校长室、教务处、政教处与档案室所在地，门厅设校务公开栏与荣誉墙。',
     m1: '56 × 50 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数'
   };
   pickables.push(G);
@@ -1899,7 +2036,7 @@ function makeTeachComplex(infos) {
   const bays = teachBays();
   const frontMat = teachFacadeMaterial();
   const sideMat = teachSideMaterial();
-  const roofMat = new THREE.MeshStandardMaterial({ color: 0x5b6660, roughness: 0.88 });
+  const roofMat = roofMaterial(0x5b6660);
   const brickMat2 = new THREE.MeshStandardMaterial({ color: 0xa35541, roughness: 0.93 });
   const towerEmit = new THREE.MeshStandardMaterial({
     color: 0x2f4354, roughness: 0.25, metalness: 0.35,
@@ -3138,53 +3275,70 @@ function treeRow(x1, z1, x2, z2, n, jitter, s) {
 }
 
 /* ================== 写实树（教学楼片区统一替换：枝干 + 逐片树叶，Instanced 合批） ================== */
-let _realBarkMat = null;
-function realBarkMat() {
-  if (_realBarkMat) return _realBarkMat;
-  const [c, x] = cv(256, 512);
-  const g = x.createLinearGradient(0, 0, 256, 0);
-  g.addColorStop(0, '#4a392b');
-  g.addColorStop(0.28, '#6a5441');
-  g.addColorStop(0.55, '#554335');
-  g.addColorStop(0.8, '#6e5843');
-  g.addColorStop(1, '#47372a');
-  x.fillStyle = g; x.fillRect(0, 0, 256, 512);
-  for (let i = 0; i < 210; i++) {
-    const px = Math.random() * 256;
-    const py = Math.random() * 512;
-    const len = 42 + Math.random() * 170;
-    const w = 1.2 + Math.random() * 5.4;
-    x.strokeStyle = Math.random() < 0.56
-      ? `rgba(26,18,11,${0.16 + Math.random() * 0.34})`
-      : `rgba(178,152,120,${0.08 + Math.random() * 0.20})`;
-    x.lineWidth = w; x.lineCap = 'round';
-    x.beginPath();
-    x.moveTo(px, py);
-    x.bezierCurveTo(px + (Math.random() - 0.5) * 14, py + len * 0.34,
-      px + (Math.random() - 0.5) * 16, py + len * 0.68, px + (Math.random() - 0.5) * 10, py + len);
-    x.stroke();
+let _realBarkTex = null;
+const _barkMats = new Map();
+function realBarkMat(tint) {
+  tint = tint === undefined ? 0xffffff : tint;
+  if (_barkMats.has(tint)) return _barkMats.get(tint);
+  if (!_realBarkTex) {
+    const [c, x] = cv(256, 512);
+    const g = x.createLinearGradient(0, 0, 256, 0);
+    g.addColorStop(0, '#4a392b');
+    g.addColorStop(0.28, '#6a5441');
+    g.addColorStop(0.55, '#554335');
+    g.addColorStop(0.8, '#6e5843');
+    g.addColorStop(1, '#47372a');
+    x.fillStyle = g; x.fillRect(0, 0, 256, 512);
+    for (let i = 0; i < 210; i++) {
+      const px = Math.random() * 256;
+      const py = Math.random() * 512;
+      const len = 42 + Math.random() * 170;
+      const w = 1.2 + Math.random() * 5.4;
+      x.strokeStyle = Math.random() < 0.56
+        ? `rgba(26,18,11,${0.16 + Math.random() * 0.34})`
+        : `rgba(178,152,120,${0.08 + Math.random() * 0.20})`;
+      x.lineWidth = w; x.lineCap = 'round';
+      x.beginPath();
+      x.moveTo(px, py);
+      x.bezierCurveTo(px + (Math.random() - 0.5) * 14, py + len * 0.34,
+        px + (Math.random() - 0.5) * 16, py + len * 0.68, px + (Math.random() - 0.5) * 10, py + len);
+      x.stroke();
+    }
+    for (let i = 0; i < 260; i++) {
+      x.fillStyle = Math.random() < 0.7
+        ? `rgba(32,23,15,${0.12 + Math.random() * 0.24})`
+        : `rgba(120,128,84,${0.06 + Math.random() * 0.12})`;
+      x.beginPath();
+      x.ellipse(Math.random() * 256, Math.random() * 512, 1.2 + Math.random() * 3.6, 2.4 + Math.random() * 9, 0, 0, Math.PI * 2);
+      x.fill();
+    }
+    const t = baseTexture(c).clone();
+    t.repeat.set(1, 1);
+    t.needsUpdate = true;
+    _realBarkTex = t;
   }
-  for (let i = 0; i < 260; i++) {
-    x.fillStyle = Math.random() < 0.7
-      ? `rgba(32,23,15,${0.12 + Math.random() * 0.24})`
-      : `rgba(120,128,84,${0.06 + Math.random() * 0.12})`;
-    x.beginPath();
-    x.ellipse(Math.random() * 256, Math.random() * 512, 1.2 + Math.random() * 3.6, 2.4 + Math.random() * 9, 0, 0, Math.PI * 2);
-    x.fill();
-  }
-  const t = baseTexture(c).clone();
-  t.repeat.set(1, 1);
-  t.needsUpdate = true;
-  _realBarkMat = new THREE.MeshStandardMaterial({
-    map: t, bumpMap: t, bumpScale: 0.055,
-    color: 0xffffff, roughness: 0.97, metalness: 0,
+  const m = new THREE.MeshStandardMaterial({
+    map: _realBarkTex, bumpMap: _realBarkTex, bumpScale: 0.055,
+    color: tint, roughness: 0.97, metalness: 0,
     side: THREE.DoubleSide
   });
-  return _realBarkMat;
+  _barkMats.set(tint, m);
+  return m;
 }
 
 /* 生成一个写实树变体（局部坐标、原点在地面），返回枝干几何体与逐片叶几何体（顶点色） */
-function makeRealTreeVariant(seedVal) {
+function makeRealTreeVariant(seedVal, opts) {
+  opts = opts || {};
+  const bgStyle = !!opts.bg;
+  const dens = opts.density || 1;
+  const leafScale = opts.leafScale || 1;
+  const hue0 = opts.hue0 === undefined ? 0.245 : opts.hue0;
+  const hue1 = opts.hue1 === undefined ? 0.312 : opts.hue1;
+  const sat0 = opts.sat0 === undefined ? 0.42 : opts.sat0;
+  const sat1 = opts.sat1 === undefined ? 0.66 : opts.sat1;
+  const lig0 = opts.lig0 === undefined ? 0.15 : opts.lig0;
+  const lig1 = opts.lig1 === undefined ? 0.28 : opts.lig1;
+  const freshProb = opts.fresh === undefined ? 0.10 : opts.fresh;
   let seed = seedVal >>> 0;
   const r = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const rnd2 = (a, b) => a + r() * (b - a);
@@ -3243,10 +3397,10 @@ function makeRealTreeVariant(seedVal) {
       leaves.push({
         x: lp.x, y: lp.y, z: lp.z,
         nx: nrm.x, ny: nrm.y, nz: nrm.z,
-        size: rnd2(sMin, sMax),
+        size: rnd2(sMin, sMax) * leafScale,
         twist: rnd2(0, Math.PI * 2),
-        hue: rnd2(0.245, 0.312), sat: rnd2(0.42, 0.66), lig: rnd2(0.15, 0.28),
-        fresh: r() < 0.10
+        hue: rnd2(hue0, hue1), sat: rnd2(sat0, sat1), lig: rnd2(lig0, lig1),
+        fresh: r() < freshProb
       });
     }
   };
@@ -3272,7 +3426,7 @@ function makeRealTreeVariant(seedVal) {
       pts.push({ p: cur.clone(), d: d.clone() });
     }
     if (depth >= 1 && depth <= 3) {
-      const childCount = depth === 1 ? 4 : depth === 2 ? 3 : 2;
+      const childCount = depth === 1 ? (bgStyle ? 3 : 4) : depth === 2 ? (bgStyle ? 2 : 3) : (bgStyle ? 2 : 2);
       for (let i = 0; i < childCount; i++) {
         const pi = segs === 1 ? 1 : Math.min(segs, 1 + Math.floor(i / childCount * segs + rnd2(0, 0.6)));
         const bp = pts[pi].p, bd = pts[pi].d;
@@ -3290,11 +3444,13 @@ function makeRealTreeVariant(seedVal) {
           : depth === 2 ? rnd2(0.024, 0.038) : rnd2(0.010, 0.017);
         grow(bp, cd, clen, cr0, cr0 * 0.34, depth + 1);
       }
-      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, 6, 0.46, 0.23, 0.36);
-      if (depth === 3) addLeafCluster(pts[segs].p, pts[segs].d, 8, 0.40, 0.23, 0.37);
+      const lc = n => Math.max(1, Math.round(n * dens));
+      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, lc(6), 0.46, 0.23, 0.36);
+      if (depth === 3) addLeafCluster(pts[segs].p, pts[segs].d, lc(8), 0.40, 0.23, 0.37);
     } else if (depth === 4) {
-      addLeafCluster(pts[1].p, pts[1].d, 5, 0.30, 0.22, 0.35);
-      addLeafCluster(pts[2].p, pts[2].d, 14, 0.40, 0.22, 0.38);
+      const lc = n => Math.max(1, Math.round(n * dens));
+      addLeafCluster(pts[1].p, pts[1].d, lc(5), 0.30, 0.22, 0.35);
+      addLeafCluster(pts[2].p, pts[2].d, lc(14), 0.40, 0.22, 0.38);
     }
   };
 
@@ -3411,12 +3567,71 @@ function makeRealTreeVariant(seedVal) {
   return { branchGeo, leafGeo, leafCount: leaves.length };
 }
 
+/* ================== 校园垃圾桶（双分类：可回收 / 其他垃圾） ================== */
+function buildTrashBins() {
+  /* [x, z, 朝向, 基座高度] */
+  const bins = [
+    [-18, 279, 0, 0.53], [18, 279, 0, 0.53],
+    [-13, 232, 0, 0.53], [13, 232, 0, 0.53],
+    [-8, 168, 0, 0.53], [8, 168, 0, 0.53],
+    [45.0, 160, Math.PI / 2, 0.53], [57.0, 160, -Math.PI / 2, 0.02],
+    [45.0, 240, Math.PI / 2, 0.53], [57.0, 234, -Math.PI / 2, 0.02],
+    [-119.7, 179.4, Math.PI / 2, 0.115],
+    [-119.7, 217.4, Math.PI / 2, 0.115],
+    [-119.7, 255.4, Math.PI / 2, 0.115],
+    [-60.6, 210.5, Math.PI / 2, 0.115],
+    [-60.6, 231.5, Math.PI / 2, 0.115],
+    [-6, 64, 0, 0.12], [54, -28, 0, 0.12], [-148, 88, 0, 0.12],
+    [148, 150, 0, 0.12], [232, 214, 0, 0.12]
+  ];
+  const bodyMat = new THREE.MeshStandardMaterial({ color: 0x4b5a52, roughness: 0.58, metalness: 0.26 });
+  const lidMat = new THREE.MeshStandardMaterial({ color: 0x394248, roughness: 0.52, metalness: 0.36 });
+  const blueMat = new THREE.MeshStandardMaterial({ color: 0x2f6fb3, roughness: 0.52, metalness: 0.1 });
+  const greyMat = new THREE.MeshStandardMaterial({ color: 0x70767b, roughness: 0.56, metalness: 0.15 });
+  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1efe8, roughness: 0.65 });
+  const unit = new THREE.BoxGeometry(1, 1, 1);
+  const parts = [
+    { mat: bodyMat, sz: [1.35, 0.88, 0.48], off: [0, 0.50, 0] },
+    { mat: lidMat, sz: [1.46, 0.12, 0.60], off: [0, 0.99, 0] },
+    { mat: lidMat, sz: [1.18, 0.08, 0.42], off: [0, 0.06, 0] },
+    { mat: blueMat, sz: [0.54, 0.44, 0.05], off: [-0.33, 0.56, 0.255] },
+    { mat: greyMat, sz: [0.54, 0.44, 0.05], off: [0.33, 0.56, 0.255] },
+    { mat: whiteMat, sz: [0.40, 0.09, 0.055], off: [-0.33, 0.84, 0.257] },
+    { mat: whiteMat, sz: [0.40, 0.09, 0.055], off: [0.33, 0.84, 0.257] },
+    { mat: blueMat, sz: [0.54, 0.40, 0.05], off: [-0.33, 0.56, -0.255] },
+    { mat: greyMat, sz: [0.54, 0.40, 0.05], off: [0.33, 0.56, -0.255] }
+  ];
+  const dummy = new THREE.Object3D();
+  parts.forEach(part => {
+    const im = new THREE.InstancedMesh(unit, part.mat, bins.length);
+    for (let i = 0; i < bins.length; i++) {
+      const b = bins[i];
+      dummy.position.set(b[0], b[3] + part.off[1], b[1]);
+      dummy.rotation.set(0, b[2] || 0, 0);
+      dummy.scale.set(part.sz[0], part.sz[1], part.sz[2]);
+      dummy.updateMatrix();
+      im.setMatrixAt(i, dummy.matrix);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = true;
+    im.receiveShadow = true;
+    scene.add(im);
+  });
+  /* 简单碰撞，避免穿模 */
+  bins.forEach(b => {
+    const rot = Math.abs(Math.sin(b[2] || 0)) > 0.5;
+    const hx = rot ? 0.36 : 0.72, hz = rot ? 0.72 : 0.36;
+    fpTeachWalls.push({ x0: b[0] - hx, x1: b[0] + hx, z0: b[1] - hz, z1: b[1] + hz });
+  });
+}
+
 function buildTrees() {
   /* 教学楼附近（A–D 教学楼楼间两排、东侧马路边花坛树等）统一改用写实树；
      其余区域继续使用低模实例树以保证性能。 */
-  const isNearTeach = t => t.r || t.planter || (t.x > -142 && t.x < -55 && t.z > 150 && t.z < 286);
+  const southSpots = treeSpots.filter(t => t.south);
+  const isNearTeach = t => !t.south && (t.r || t.planter || (t.x > -142 && t.x < -55 && t.z > 150 && t.z < 286));
   const realSpots = treeSpots.filter(isNearTeach);
-  const normalSpots = treeSpots.filter(t => !isNearTeach(t));
+  const normalSpots = treeSpots.filter(t => !t.south && !isNearTeach(t));
   const n = normalSpots.length;
 
   const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 1, 6);
@@ -3559,6 +3774,7 @@ function buildTrees() {
 
     /* 树下泥土树池（花坛内已有种植土的除外） */
     const soilSpots = realSpots.filter(t => {
+      if (t.south) return false;
       const inPlanter = t.planter || ((t.t || 0) === 2 && t.z > 188 && t.z < 254 &&
         ((t.x > -71 && t.x < -57) || (t.x > -53 && t.x < -39)));
       return !inPlanter;
@@ -3618,6 +3834,91 @@ function buildTrees() {
       scene.add(soil);
     }
     console.log('[real trees]', realSpots.length, 'trees,', 'variants', variants.map(v => v.leafCount).join('/'));
+  }
+
+  /* 南面柏油路两侧：外侧靠围墙高大、多品种，内侧常规行道树（轻量写实变体 + 合批） */
+  if (southSpots.length) {
+    const specs = [
+      { hue0: 0.235, hue1: 0.302, sat0: 0.44, sat1: 0.68, lig0: 0.17, lig1: 0.33, tint: 0xdacdb9, sy: 1.22, sxz: 1.14 },
+      { hue0: 0.292, hue1: 0.345, sat0: 0.43, sat1: 0.63, lig0: 0.12, lig1: 0.25, tint: 0x9a8d7d, sy: 1.16, sxz: 1.02 },
+      { hue0: 0.255, hue1: 0.318, sat0: 0.36, sat1: 0.55, lig0: 0.14, lig1: 0.28, tint: 0x8b8174, sy: 1.62, sxz: 0.78 },
+      { hue0: 0.165, hue1: 0.215, sat0: 0.55, sat1: 0.74, lig0: 0.30, lig1: 0.44, tint: 0xa39683, sy: 1.32, sxz: 1.00 }
+    ];
+    const SV = 2;
+    const sVars = [];
+    for (let si = 0; si < specs.length; si++) {
+      for (let v = 0; v < SV; v++) {
+        sVars.push(makeRealTreeVariant(0x9a31c7 + si * 4099 + v * 7919, {
+          bg: true, density: 0.55, leafScale: 1.14,
+          hue0: specs[si].hue0, hue1: specs[si].hue1,
+          sat0: specs[si].sat0, sat1: specs[si].sat1,
+          lig0: specs[si].lig0, lig1: specs[si].lig1,
+          fresh: si === 3 ? 0.18 : 0.10
+        }));
+      }
+    }
+    const sGroups = specs.map(() => [[], []]);
+    for (let i = 0; i < southSpots.length; i++) {
+      const t = southSpots[i];
+      const si = clamp(t.species | 0, 0, specs.length - 1);
+      const h = Math.abs(Math.sin(t.x * 9.71 + t.z * 4.13) * 43758.5453) % 1;
+      const vi = Math.floor(h * SV) % SV;
+      const baseS = (t.s || 1) * 0.94;
+      sGroups[si][vi].push({
+        t, rot: h * Math.PI * 2,
+        sx: baseS * specs[si].sxz, sy: baseS * specs[si].sy
+      });
+    }
+    const sLeafMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide
+    });
+    const sm = new THREE.Matrix4(), sq = new THREE.Quaternion(), se = new THREE.Euler();
+    const sp = new THREE.Vector3(), ssc = new THREE.Vector3();
+    let sLeaves = 0;
+    for (let si = 0; si < specs.length; si++) {
+      for (let vi = 0; vi < SV; vi++) {
+        const arr = sGroups[si][vi];
+        if (!arr.length) continue;
+        const vg = sVars[si * SV + vi];
+        sLeaves += vg.leafCount * arr.length;
+        const bm = new THREE.InstancedMesh(vg.branchGeo, realBarkMat(specs[si].tint), arr.length);
+        const lm = new THREE.InstancedMesh(vg.leafGeo, sLeafMat, arr.length);
+        for (let k = 0; k < arr.length; k++) {
+          const s = arr[k];
+          sp.set(s.t.x, 0, s.t.z);
+          se.set(0, s.rot, 0);
+          sq.setFromEuler(se);
+          ssc.set(s.sx, s.sy, s.sx);
+          sm.compose(sp, sq, ssc);
+          bm.setMatrixAt(k, sm);
+          lm.setMatrixAt(k, sm);
+        }
+        bm.instanceMatrix.needsUpdate = true;
+        lm.instanceMatrix.needsUpdate = true;
+        bm.castShadow = true; bm.receiveShadow = true;
+        lm.castShadow = false; lm.receiveShadow = true;
+        bm.frustumCulled = false; lm.frustumCulled = false;
+        scene.add(bm);
+        scene.add(lm);
+      }
+    }
+    const sbGeo = new THREE.IcosahedronGeometry(1, 1);
+    const sbMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    const sblobs = new THREE.InstancedMesh(sbGeo, sbMat, southSpots.length);
+    for (let i = 0; i < southSpots.length; i++) {
+      const t = southSpots[i];
+      const si = clamp(t.species | 0, 0, specs.length - 1);
+      const baseS = (t.s || 1) * 0.94;
+      sp.set(t.x, 5.8 * baseS * specs[si].sy, t.z);
+      ssc.set(3.4 * baseS * specs[si].sxz, 2.7 * baseS * specs[si].sy, 3.4 * baseS * specs[si].sxz);
+      sq.identity();
+      sm.compose(sp, sq, ssc);
+      sblobs.setMatrixAt(i, sm);
+    }
+    sblobs.instanceMatrix.needsUpdate = true;
+    sblobs.castShadow = true; sblobs.receiveShadow = false; sblobs.frustumCulled = false;
+    scene.add(sblobs);
+    console.log('[south trees]', southSpots.length, 'leaves', sLeaves, 'species', specs.length);
   }
 }
 
@@ -4032,14 +4333,14 @@ function applyTime(t) {
 
 /* ================== 第一人称控制 ================== */
 const LOOK_SENS = 0.0048;        // 鼠标视角灵敏度（弧度/像素）
-const LOOK_SENS_TOUCH = 0.0060;  // 触屏视角灵敏度（弧度/像素）
+const LOOK_SENS_TOUCH = 0.0072;  // 触屏视角灵敏度（弧度/像素）
 
 /* 快速传送点：全部位于地面、第一人称眼高 */
 const SPAWNS = {
   aerial: { x: 0, z: 292, yaw: 0, pitch: 0.01 },
   gate:   { x: 0, z: 278, yaw: Math.PI, pitch: 0.03 },
   axis:   { x: 0, z: 238, yaw: 0, pitch: 0.02 },
-  mingde: { x: 46, z: 171, yaw: -Math.PI / 2, pitch: 0.04 },
+  mingde: { x: 46, z: 238, yaw: -Math.PI / 2, pitch: 0.04 },
   track:  { x: 122, z: -4, yaw: -Math.PI / 2, pitch: 0.01 },
   north:  { x: -6, z: -92, yaw: Math.PI, pitch: 0.01 },
   top:    { x: -6, z: -92, yaw: Math.PI, pitch: 0.01 }
@@ -4212,6 +4513,7 @@ function gotoView(name) {
 
 function setSandbox(on) {
   sandboxMode = !!on;
+  if (resetLookHook) resetLookHook();
   document.body.classList.toggle('sandbox', sandboxMode);
   const sb = document.getElementById('sandboxBtn');
   if (sb) {
@@ -4389,7 +4691,8 @@ function setupPicking() {
   });
 
   /* 全屏切换 / 旋转屏幕 / 失焦时清掉拖动状态，避免中断后无法再转视角 */
-  const resetLook = () => { lookId = null; touchId = null; };
+  const resetLook = () => { lookId = null; touchId = null; pinchD = 0; };
+  resetLookHook = resetLook;
   window.addEventListener('blur', resetLook);
   window.addEventListener('orientationchange', resetLook);
   document.addEventListener('fullscreenchange', resetLook);
@@ -5194,12 +5497,22 @@ function buildCampus() {
     m1: '66 × 14 m', m1l: '建筑尺寸', m2: '5 层 · 首层可进入', m2l: '规模'
   })));
 
-  /* ===== 求真楼（明德楼南侧，两楼南北对齐）===== */
+  /* ===== 求真楼（明德楼北侧，两楼南北对齐）===== */
   place({
-    x: 90, z: 240, w: 54, d: 50, floors: 4, floorH: 3.9,
+    x: 90, z: 171, w: 54, d: 50, floors: 4, floorH: 3.9,
     style: 'brick2', roof: 'hip', roofH: 5.4, roofColor: 0x5a6560,
-    info: { tag: 'SCIENCE', title: '求真楼 · 实验楼', desc: '物理、化学、生物三学科共 18 间标准实验室，另设创客空间、机器人教室与危化品专用库房。', m1: '54 × 50 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数' }
+    info: { tag: 'SCIENCE', title: '求真楼 · 实验楼', desc: '位于明德楼北侧的实验楼，物理、化学、生物三学科共 18 间标准实验室，另设创客空间、机器人教室与危化品专用库房。', m1: '54 × 50 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数' }
   });
+  {
+    /* 求真楼楼名匾额（南立面正中） */
+    const qt = new THREE.CanvasTexture(plaqueCanvas('求真楼'));
+    qt.colorSpace = THREE.SRGBColorSpace;
+    qt.anisotropy = maxAniso;
+    const qm = new THREE.MeshStandardMaterial({ map: qt, roughness: 0.48, metalness: 0.2, emissive: 0x1a0c02, emissiveIntensity: 0.28 });
+    const qp = new THREE.Mesh(new THREE.PlaneGeometry(6.2, 1.06), qm);
+    qp.position.set(90, 12.6, 196.08);
+    scene.add(qp);
+  }
 
   /* ===== 星光楼（南北两段东西向条形楼 + 西侧连接体）===== */
   const xg = new THREE.Group();
@@ -5232,7 +5545,7 @@ function buildCampus() {
 
   /* ===== 明德楼 ===== */
   scene.add(makeMingde());
-  addBlock(90, 171, 56, 60, 2);
+  addBlock(90, 240, 56, 60, 2);
 
   /* ===== 车库 ===== */
   const shedMat = new THREE.MeshStandardMaterial({ color: 0x7d858c, roughness: 0.55, metalness: 0.35 });
@@ -5403,7 +5716,7 @@ function buildCampus() {
       { PX: ROAD_X - OFF, dir: 1, gy: 0.528, label: '西侧' },
       { PX: ROAD_X + OFF, dir: -1, gy: 0.528, label: '东侧' }
     ];
-    [148, 194, 224, 248, 276].forEach((pz, pi) => {
+    [148, 194, 220, 264, 282].forEach((pz, pi) => {
       const bushData = [];
       for (let k = 0; k < 6; k++) {
         bushData.push({
@@ -5585,13 +5898,66 @@ function buildCampus() {
   /* 清理与花坛位置冲突的旧树 */
   for (let i = treeSpots.length - 1; i >= 0; i--) {
     const t = treeSpots[i];
-    if (t.planter) continue;
+    if (t.planter || t.south) continue;
     for (let k = 0; k < PLANT_CLEAR.length; k++) {
       const r = PLANT_CLEAR[k];
       if (t.x > r.x0 && t.x < r.x1 && t.z > r.z0 && t.z < r.z1) { treeSpots.splice(i, 1); break; }
     }
   }
+  /* 移除南面柏油路两侧的旧低模树，统一替换为写实树种（外侧更高、多品种） */
+  for (let i = treeSpots.length - 1; i >= 0; i--) {
+    const t = treeSpots[i];
+    if (t.z > 289 && t.x > -200 && t.x < 280 && !t.planter) treeSpots.splice(i, 1);
+  }
+  {
+    const southCurves = [
+      [[-176, 262], [-172, 286], [-150, 298], [-120, 300], [-90, 301], [-62, 302]],
+      [[58, 296], [86, 288], [118, 276], [154, 258], [198, 256], [244, 266]]
+    ];
+    const SCX = 42, SCZ = 97;
+    let gIdx = 0;
+    const placeLine = (pts, spacing) => {
+      let acc = 0;
+      for (let si = 0; si < pts.length - 1; si++) {
+        const ax = pts[si][0], az = pts[si][1], bx = pts[si + 1][0], bz = pts[si + 1][1];
+        const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz);
+        if (len < 1e-3) continue;
+        const tx = dx / len, tz = dz / len;
+        let nx = -tz, nz = tx;
+        const mx = (ax + bx) / 2 - SCX, mz = (az + bz) / 2 - SCZ;
+        if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; }
+        let d = acc;
+        while (d < len) {
+          const tt = d / len;
+          const x = ax + dx * tt, z = az + dz * tt;
+          for (let side = -1; side <= 1; side += 2) {
+            const off = 5.9 * side;
+            const px = x + nx * off + rr(-0.5, 0.5);
+            const pz = z + nz * off + rr(-0.5, 0.5);
+            if (Math.abs(px) < 48) continue;            // 南门通道留空
+            if (px < -198 || px > 278 || pz > 309) continue;
+            let sp;
+            if (side > 0) {
+              /* 外侧（靠校园围墙 / 校外一侧）：高大且多品种交替 */
+              sp = [2, 0, 1, 3, 0][gIdx % 5];
+            } else {
+              sp = [0, 1][gIdx % 2];
+            }
+            treeSpots.push({
+              x: px, z: pz, s: side > 0 ? rr(1.00, 1.14) : rr(0.86, 0.98),
+              t: 2, r: true, south: true, species: sp
+            });
+          }
+          gIdx++;
+          d += spacing * rr(0.86, 1.15);
+        }
+        acc = d - len;
+      }
+    };
+    southCurves.forEach(pts => placeLine(pts, 9.2));
+  }
   buildTrees();
+  buildTrashBins();
 
   /* 校门外住宅区 */
   makeApartments();
