@@ -1903,6 +1903,12 @@ function makeTeachComplex(infos) {
     woodDark: new THREE.MeshStandardMaterial({ color: 0x7a5a3a, roughness: 0.78 }),
     metal: new THREE.MeshStandardMaterial({ color: 0x7c858d, roughness: 0.5, metalness: 0.35 }),
     chair: new THREE.MeshStandardMaterial({ color: 0x8d6c49, roughness: 0.82 }),
+    deskBlue: new THREE.MeshStandardMaterial({ color: 0x3f76b5, roughness: 0.62 }),
+    chairBlue: new THREE.MeshStandardMaterial({ color: 0x4a86c7, roughness: 0.68 }),
+    blueDark: new THREE.MeshStandardMaterial({ color: 0x2a5282, roughness: 0.62 }),
+    officeChair: new THREE.MeshStandardMaterial({ color: 0x39414a, roughness: 0.86 }),
+    sofa: new THREE.MeshStandardMaterial({ color: 0x6c7684, roughness: 0.95 }),
+    ceramic: new THREE.MeshStandardMaterial({ color: 0xf6f6f1, roughness: 0.28 }),
     stone: new THREE.MeshStandardMaterial({ color: 0xdcd4c4, roughness: 0.9 }),
     board: new THREE.MeshStandardMaterial({ color: 0x1d3a2c, roughness: 0.82 }),
     panel: new THREE.MeshStandardMaterial({ color: 0xfffaf0, emissive: 0xfff0d0, emissiveIntensity: 1.9, roughness: 0.55 }),
@@ -1982,6 +1988,19 @@ function makeTeachComplex(infos) {
     addI('chair', x, y0 + 0.46, z, 0.40, 0.06, 0.42);
     addI('metal', x, y0 + 0.22, z, 0.32, 0.42, 0.34);
     addI('chair', x + dirX * 0.2, y0 + 0.68, z, 0.06, 0.42, 0.42);
+  };
+  const addClassChairX = (x, z, dirX, baseY) => {
+    const y0 = baseY;
+    addI('chairBlue', x, y0 + 0.46, z, 0.40, 0.06, 0.42);
+    addI('blueDark', x, y0 + 0.22, z, 0.32, 0.42, 0.34);
+    addI('chairBlue', x + dirX * 0.2, y0 + 0.68, z, 0.06, 0.42, 0.42);
+  };
+  const addOfficeChair = (x, z, dirX, baseY) => {
+    const y0 = baseY;
+    addI('officeChair', x, y0 + 0.47, z, 0.42, 0.07, 0.44);
+    addI('metal', x, y0 + 0.24, z, 0.08, 0.42, 0.08);
+    addI('metal', x, y0 + 0.05, z, 0.40, 0.06, 0.40);
+    addI('officeChair', x + dirX * 0.21, y0 + 0.75, z, 0.07, 0.48, 0.44);
   };
 
   /* ---------- 四栋楼主体（五层外观 + 首层室内） ---------- */
@@ -2121,8 +2140,8 @@ function makeTeachComplex(infos) {
     }
     gSegs.push({ x0: gu, x1: inX1, office: false, stair: true });
 
-    /* 前墙门洞 + 前窗；后墙小窗（中间留给黑板）；楼梯间单独门窗 */
-    const frontOpens = [], backOpens = [], frontWins = [], backWins = [], doorDefs = [];
+    /* 前墙门洞 + 前窗；后墙：教室设后门 + 两樘窗，办公室设两窗，楼梯间单独门窗 */
+    const frontOpens = [], backOpens = [], frontWins = [], backWins = [], doorDefs = [], backDoorDefs = [];
     gSegs.forEach(seg => {
       const x0 = seg.x0, x1 = seg.x1;
       const isOfficeSeg = seg.office, isStair = seg.stair;
@@ -2143,11 +2162,26 @@ function makeTeachComplex(infos) {
           const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.5 };
           frontOpens.push(o); frontWins.push(o);
         });
-        const bw = 1.6;
-        [[x0 + 0.5, x0 + 0.5 + bw], [x1 - 0.5 - bw, x1 - 0.5]].forEach(pr => {
-          const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.5 };
-          backOpens.push(o); backWins.push(o);
-        });
+        if (isOfficeSeg) {
+          const bw = 1.6;
+          [[x0 + 0.5, x0 + 0.5 + bw], [x1 - 0.5 - bw, x1 - 0.5]].forEach(pr => {
+            const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.5 };
+            backOpens.push(o); backWins.push(o);
+          });
+        } else {
+          /* 教室后门（靠东侧）+ 两樘后窗 */
+          const bdw = 1.1;
+          const bX1 = x1 - 0.45, bX0 = bX1 - bdw;
+          backDoorDefs.push({ x0: bX0, x1: bX1 });
+          backOpens.push({ x0: bX0, x1: bX1, y0: floorTop, y1: floorTop + 2.15 });
+          const bw = 1.75, bgap = 0.55;
+          const av0 = x0 + 0.4, av1 = bX0 - 0.35;
+          const ws = av0 + (av1 - av0 - (2 * bw + bgap)) / 2;
+          [[ws, ws + bw], [ws + bw + bgap, ws + 2 * bw + bgap]].forEach(pr => {
+            const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.5 };
+            backOpens.push(o); backWins.push(o);
+          });
+        }
       }
     });
 
@@ -2177,6 +2211,15 @@ function makeTeachComplex(infos) {
       addI('trim', (x0 + x1) / 2, floorTop + 2.24, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
       addI('wood', x1 - 0.06, floorTop + 1.05, BZ + zFrontIn - side * 0.44, 0.06, 2.08, 0.86);
     });
+    /* 后门门套 + 敞开木门扇 */
+    backDoorDefs.forEach(dd => {
+      const x0 = dd.x0, x1 = dd.x1;
+      const zm = BZ + zWallB;
+      addI('trim', x0 - 0.08, floorTop + 1.1, zm, 0.16, 2.3, WT + 0.08);
+      addI('trim', x1 + 0.08, floorTop + 1.1, zm, 0.16, 2.3, WT + 0.08);
+      addI('trim', (x0 + x1) / 2, floorTop + 2.24, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
+      addI('wood', x0 + 0.06, floorTop + 1.05, BZ + zBackIn + side * 0.44, 0.06, 2.08, 0.86);
+    });
     /* 前墙碰撞：整墙除门洞 */
     {
       const doorsSorted = doorDefs.slice().sort((a, b) => a.x0 - b.x0);
@@ -2188,10 +2231,16 @@ function makeTeachComplex(infos) {
       });
       if (xCur < BX + W / 2 - 0.02) addColRect(xCur, BX + W / 2, zc - WT / 2, zc + WT / 2);
     }
-    /* 后墙、东西侧墙碰撞（后墙窗户按整墙阻挡） */
+    /* 后墙碰撞（教室后门留洞）、东西侧墙碰撞 */
     {
       const zcB = BZ + zWallB;
-      addColRect(BX - W / 2, BX + W / 2, zcB - WT / 2, zcB + WT / 2);
+      const bSorted = backDoorDefs.slice().sort((a, b) => a.x0 - b.x0);
+      let xCur = BX - W / 2;
+      bSorted.forEach(dd => {
+        if (dd.x0 > xCur + 0.02) addColRect(xCur, dd.x0, zcB - WT / 2, zcB + WT / 2);
+        xCur = dd.x1;
+      });
+      if (xCur < BX + W / 2 - 0.02) addColRect(xCur, BX + W / 2, zcB - WT / 2, zcB + WT / 2);
       [-1, 1].forEach(sx => {
         const xc = BX + sx * (W / 2 - WT / 2);
         addColRect(xc - WT / 2, xc + WT / 2, zMin, zMax);
@@ -2238,11 +2287,11 @@ function makeTeachComplex(infos) {
         addI('trim', BX + W / 2 - WT - 0.04, wy0, zHallC, 0.1, 1.66, 1.1);
         addI('glass', BX + W / 2 - WT - 0.09, wy0, zHallC, 0.06, 1.34, 0.82);
       } else if (!isOfficeBay) {
-        /* 教室：黑板统一在西墙（面朝东），讲台靠西，课桌椅面向西侧黑板 */
+        /* 教室：西墙大黑板 + 讲台；蓝色课桌椅面向西侧黑板，前后双门 */
         const xW = seg.x0;
-        addI('wood', xW + 0.045, floorTop + 1.65, zHallC, 0.06, 1.36, 3.66);
-        addI('board', xW + 0.09, floorTop + 1.65, zHallC, 0.07, 1.14, 3.4);
-        addI('wood', xW + 0.16, floorTop + 1.03, zHallC, 0.16, 0.07, 3.5);
+        addI('wood', xW + 0.045, floorTop + 1.78, zHallC, 0.06, 1.78, 5.0);
+        addI('board', xW + 0.09, floorTop + 1.78, zHallC, 0.07, 1.5, 4.65);
+        addI('wood', xW + 0.17, floorTop + 1.02, zHallC, 0.18, 0.08, 4.8);
         addI('wood', xW + 1.15, floorTop + 0.55, zHallC, 0.62, 0.98, 1.34);
         addI('woodDark', xW + 1.49, floorTop + 0.48, zHallC, 0.04, 0.86, 1.18);
         const rowX = [2.35, 3.65, 4.95, 6.25, 7.55];
@@ -2251,43 +2300,44 @@ function makeTeachComplex(infos) {
           const dx = xW + rowX[r];
           for (let c = 0; c < colZ.length; c++) {
             const dz = zHallC + colZ[c];
-            addI('wood', dx, floorTop + 0.76, dz, 0.55, 0.06, 1.12);
-            addI('woodDark', dx, floorTop + 0.42, dz, 0.42, 0.1, 0.94);
-            addI('metal', dx, floorTop + 0.36, dz - 0.48, 0.46, 0.72, 0.06);
-            addI('metal', dx, floorTop + 0.36, dz + 0.48, 0.46, 0.72, 0.06);
-            addChairX(dx + 0.48, dz, 1, floorTop);
+            addI('deskBlue', dx, floorTop + 0.76, dz, 0.55, 0.06, 1.12);
+            addI('blueDark', dx, floorTop + 0.42, dz, 0.42, 0.1, 0.94);
+            addI('blueDark', dx, floorTop + 0.36, dz - 0.48, 0.46, 0.72, 0.06);
+            addI('blueDark', dx, floorTop + 0.36, dz + 0.48, 0.46, 0.72, 0.06);
+            addClassChairX(dx + 0.48, dz, 1, floorTop);
           }
         }
       } else {
-        /* 办公室：白板、两张办公桌、文件柜、会议桌、书柜 */
-        addI('trim', cX, floorTop + 1.65, zBackFace, 3.46, 1.36, 0.06);
-        addI('ceil', cX, floorTop + 1.65, zBackFace + side * 0.04, 3.2, 1.12, 0.06);
-        addI('wood', cX, floorTop + 1.0, zBackFace + side * 0.14, 3.3, 0.07, 0.14);
-        /* 办公桌对坐 */
-        [-1.55, 1.55].forEach(ox => {
-          const dzD = BZ + zFrontIn - side * 7.4;
-          addI('wood', cX + ox, floorTop + 0.76, dzD, 1.55, 0.08, 0.8);
-          addI('metal', cX + ox - 0.66, floorTop + 0.36, dzD, 0.08, 0.72, 0.7);
-          addI('metal', cX + ox + 0.66, floorTop + 0.36, dzD, 0.08, 0.72, 0.7);
-          addChair(cX + ox, dzD + side * 0.95, side, floorTop);
+        /* 办公室：独立布局——西侧会客沙发+茶几，东侧两组带电脑的教师工位，后墙白板与文件柜/书柜 */
+        const xW = seg.x0, xE = seg.x1;
+        const zof = d => BZ + zFrontIn - side * d;
+        /* 后墙白板 */
+        addI('trim', cX, floorTop + 1.72, zBackFace, 3.46, 1.4, 0.06);
+        addI('ceil', cX, floorTop + 1.72, zBackFace + side * 0.04, 3.2, 1.16, 0.06);
+        addI('wood', cX, floorTop + 1.04, zBackFace + side * 0.14, 3.35, 0.07, 0.16);
+        /* 会客区（西墙靠后）：三人沙发 + 茶几 */
+        const zs = zof(7.45);
+        addI('sofa', xW + 0.58, floorTop + 0.23, zs, 0.85, 0.42, 2.4);
+        addI('sofa', xW + 0.16, floorTop + 0.62, zs, 0.18, 0.68, 2.4);
+        [-1, 1].forEach(sz => addI('sofa', xW + 0.58, floorTop + 0.5, zs + sz * 1.13, 0.85, 0.24, 0.2));
+        /* 茶几 */
+        addI('wood', xW + 1.7, floorTop + 0.42, zs, 0.85, 0.07, 1.4);
+        addI('woodDark', xW + 1.7, floorTop + 0.2, zs - 0.55, 0.08, 0.4, 0.08);
+        addI('woodDark', xW + 1.7, floorTop + 0.2, zs + 0.55, 0.08, 0.4, 0.08);
+        /* 东墙两组教师工位（带显示器、主机、办公椅） */
+        [zof(2.4), zof(5.9)].forEach(zD => {
+          const dxE = xE - 0.55;
+          addI('wood', dxE, floorTop + 0.76, zD, 0.85, 0.07, 1.85);
+          addI('woodDark', dxE, floorTop + 0.38, zD - 0.86, 0.78, 0.72, 0.06);
+          addI('woodDark', dxE, floorTop + 0.38, zD + 0.86, 0.78, 0.72, 0.06);
+          addI('metal', xE - 0.2, floorTop + 1.1, zD, 0.06, 0.4, 0.62);
+          addI('board', xE - 0.24, floorTop + 1.1, zD, 0.03, 0.34, 0.56);
+          addI('metal', xE - 0.25, floorTop + 1.26, zD - 0.55, 0.24, 0.44, 0.2);
+          addOfficeChair(xE - 1.32, zD, -1, floorTop);
         });
-        /* 靠东西两侧文件柜/书柜 */
-        const xL = cX - 3.8, xR = cX + 3.8;
-        [-1, 1].forEach(k => {
-          const bx = k < 0 ? xL : xR;
-          const dzC = BZ + zFrontIn - side * 7.6;
-          addI('metal', bx, floorTop + 0.98, dzC, 0.55, 1.95, 0.9);
-          addI('wood', bx, floorTop + 0.98, BZ + zFrontIn - side * 5.9, 0.55, 1.9, 1.0);
-        });
-        /* 会议桌 + 4 椅 */
-        const dzM = BZ + zFrontIn - side * 4.3;
-        addI('wood', cX, floorTop + 0.75, dzM, 2.5, 0.08, 1.1);
-        addI('metal', cX - 1.0, floorTop + 0.36, dzM, 0.1, 0.72, 0.9);
-        addI('metal', cX + 1.0, floorTop + 0.36, dzM, 0.1, 0.72, 0.9);
-        addChair(cX - 0.75, dzM + side * 0.95, side, floorTop);
-        addChair(cX + 0.75, dzM + side * 0.95, side, floorTop);
-        addChair(cX - 0.75, dzM - side * 0.95, -side, floorTop);
-        addChair(cX + 0.75, dzM - side * 0.95, -side, floorTop);
+        /* 后墙两角文件柜与书柜 */
+        addI('metal', xW + 0.55, floorTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
+        addI('wood', xE - 0.55, floorTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
       }
     });
 
@@ -2385,20 +2435,130 @@ function makeTeachComplex(infos) {
   pickables.push(corr);
   scene.add(corr);
 
-  /* ---------- 楼间空地：靠近两栋楼各一排树（避开正门与连廊） ---------- */
+  /* ---------- 连廊西侧首层公共厕所（男 / 女，仅首层，共 3 处） ---------- */
+  function mkToiletSign(ch, bg) {
+    const [c, x] = cv(128, 128);
+    x.fillStyle = bg; x.fillRect(0, 0, 128, 128);
+    x.strokeStyle = 'rgba(255,255,255,.9)'; x.lineWidth = 6; x.strokeRect(6, 6, 116, 116);
+    x.fillStyle = '#fff';
+    x.font = 'bold 80px "PingFang SC","Microsoft YaHei",sans-serif';
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillText(ch, 64, 68);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.MeshBasicMaterial({ map: t });
+  }
+  const signMaleMat = mkToiletSign('男', '#2f6fb3');
+  const signFemaleMat = mkToiletSign('女', '#c25a7a');
+  const signGeo = new THREE.PlaneGeometry(0.56, 0.56);
+  const toiletFootprints = [];
+  for (let i = 0; i < TC.zs.length - 1; i++) {
+    const za0 = TC.zs[i] + D / 2, za1 = TC.zs[i + 1] - D / 2;
+    const zc = (za0 + za1) / 2;
+    const TW = 4.2, TL = 6.2, TT = 0.22, wH = 3.05, fTop = 0.15;
+    const xT1 = corrX - cw / 2;
+    const xT0 = xT1 - TW;
+    const zT0 = zc + 1.9, zT1 = zT0 + TL;
+    const zMid = zc + 5.0;
+    const zM = zc + 3.42, zF = zc + 6.58;
+    toiletFootprints.push({ x0: xT0, x1: xT1, z0: zT0, z1: zT1 });
+    const xWc = xT0 + TT / 2, xEc = xT1 - TT / 2;
+    const zN = zT0 + TT / 2, zS = zT1 - TT / 2;
+    const dW = 0.95, dH = 2.1;
+    /* 地板 + 屋面 */
+    addI('floor', (xT0 + xT1) / 2, fTop / 2, (zT0 + zT1) / 2, TW, fTop, TL);
+    addI('trim', (xT0 + xT1) / 2, wH + 0.11, (zT0 + zT1) / 2, TW + 0.5, 0.22, TL + 0.5);
+    addI('stone', (xT0 + xT1) / 2, wH + 0.26, (zT0 + zT1) / 2, TW + 0.2, 0.08, TL + 0.2);
+    /* 外墙：西墙开男女两门，中间隔墙分男女厕 */
+    const westOpens = [
+      { z0: zM - dW / 2, z1: zM + dW / 2, y0: fTop, y1: fTop + dH },
+      { z0: zF - dW / 2, z1: zF + dW / 2, y0: fTop, y1: fTop + dH }
+    ];
+    gridZ(xWc, zT0, zT1, 0, wH, TT, westOpens, 'int');
+    gridZ(xEc, zT0, zT1, 0, wH, TT, [], 'int');
+    gridX(xT0, xT1, zN, 0, wH, TT, [], 'int');
+    gridX(xT0, xT1, zS, 0, wH, TT, [], 'int');
+    gridX(xT0 + TT, xT1 - TT, zMid, fTop, wH, 0.16, [], 'int');
+    /* 门套 + 门扇 + 男/女标识牌 */
+    [[zM, signMaleMat], [zF, signFemaleMat]].forEach(it => {
+      const zd = it[0], sm = it[1];
+      addI('trim', xWc, fTop + dH / 2 + 0.08, zd - dW / 2 - 0.07, TT + 0.08, dH + 0.16, 0.14);
+      addI('trim', xWc, fTop + dH / 2 + 0.08, zd + dW / 2 + 0.07, TT + 0.08, dH + 0.16, 0.14);
+      addI('trim', xWc, fTop + dH + 0.08, zd, TT + 0.08, 0.16, dW + 0.28);
+      addI('wood', xT0 + TT + 0.44, fTop + 1.03, zd + dW / 2 - 0.07, 0.86, 2.06, 0.06);
+      const sg = new THREE.Mesh(signGeo, sm);
+      sg.position.set(xT0 - 0.035, fTop + dH + 0.5, zd);
+      sg.rotation.y = -Math.PI / 2;
+      scene.add(sg);
+      addI('stone', xT0 - 0.16, fTop / 2, zd, 0.32, fTop, 1.15);
+    });
+    /* 洁具与隔间 */
+    const xIn0 = xT0 + TT, xIn1 = xT1 - TT;
+    const rooms = [
+      { male: true, z0: zT0 + TT, z1: zMid - 0.08 },
+      { male: false, z0: zMid + 0.08, z1: zT1 - TT }
+    ];
+    rooms.forEach(rm => {
+      const zcR = (rm.z0 + rm.z1) / 2;
+      addI('panel', (xT0 + xT1) / 2, wH - 0.12, zcR, 1.3, 0.05, 0.5);
+      /* 东侧蹲位隔间 2 间 */
+      for (let k = 0; k < 2; k++) {
+        const zSt = rm.z0 + 0.72 + k * 1.18;
+        [-0.53, 0.53].forEach(dz => {
+          addI('int', xIn1 - 0.72, fTop + 0.72, zSt + dz, 1.4, 1.44, 0.07);
+        });
+        addI('int', xIn1 - 1.42, fTop + 0.92, zSt - 0.2, 0.07, 1.2, 0.66);
+        addI('ceramic', xIn1 - 0.55, fTop + 0.2, zSt, 0.42, 0.4, 0.55);
+        addI('ceramic', xIn1 - 0.14, fTop + 0.58, zSt, 0.16, 0.45, 0.5);
+      }
+      if (rm.male) {
+        [xIn0 + 2.35, xIn0 + 2.9].forEach(ux => {
+          addI('ceramic', ux, fTop + 0.82, zMid - 0.16, 0.34, 0.46, 0.2);
+        });
+      }
+      /* 洗手台 + 镜子（靠端墙） */
+      const basinZ = rm.male ? rm.z0 + 0.28 : rm.z1 - 0.28;
+      const bCx = xIn0 + 0.98;
+      addI('stone', bCx, fTop + 0.8, basinZ, 1.5, 0.1, 0.46);
+      addI('wood', bCx, fTop + 0.38, basinZ, 1.36, 0.74, 0.4);
+      [bCx - 0.42, bCx + 0.42].forEach(bx => {
+        addI('ceramic', bx, fTop + 0.91, basinZ, 0.44, 0.14, 0.34);
+      });
+      const mz = rm.male ? rm.z0 + 0.05 : rm.z1 - 0.05;
+      addI('glass', bCx, fTop + 1.62, mz, 1.3, 0.75, 0.04);
+    });
+    /* 碰撞：外墙（西墙留门洞）+ 中间隔墙 */
+    const wsegs = [[zT0, zM - dW / 2], [zM + dW / 2, zF - dW / 2], [zF + dW / 2, zT1]];
+    wsegs.forEach(sg => {
+      if (sg[1] > sg[0] + 0.02) addColRect(xWc - TT / 2, xWc + TT / 2, sg[0], sg[1]);
+    });
+    addColRect(xEc - TT / 2, xEc + TT / 2, zT0, zT1);
+    addColRect(xT0, xT1, zN - TT / 2, zN + TT / 2);
+    addColRect(xT0, xT1, zS - TT / 2, zS + TT / 2);
+    addColRect(xT0 + TT, xT1 - TT, zMid - 0.08, zMid + 0.08);
+  }
+
+  /* ---------- 楼间空地：靠近两栋楼各一排树（避开正门、连廊与厕所） ---------- */
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const za = TC.zs[i], zb = TC.zs[i + 1];
     [za + D / 2 + 2.9, zb - D / 2 - 2.9].forEach(tz => {
       for (let tx = TC.x - 30; tx <= TC.x + 30; tx += 4.4) {
         if (Math.abs(tx - corrX) < 4.8) continue;
         if (Math.abs(tx - TC.x) < 3.6) continue;
-        treeSpots.push({ x: tx + rr(-0.5, 0.5), z: tz + rr(-0.4, 0.4), s: rr(0.82, 1.05) });
+        const px = tx + rr(-0.5, 0.5), pz = tz + rr(-0.4, 0.4);
+        let hitToilet = false;
+        for (let k = 0; k < toiletFootprints.length; k++) {
+          const f = toiletFootprints[k];
+          if (px > f.x0 - 1.3 && px < f.x1 + 1.3 && pz > f.z0 - 1.3 && pz < f.z1 + 1.3) { hitToilet = true; break; }
+        }
+        if (hitToilet) continue;
+        treeSpots.push({ x: px, z: pz, s: rr(0.82, 1.05) });
       }
     });
   }
 
   /* ---------- 生成 InstancedMesh（共享几何体 + 共享材质） ---------- */
-  const shadowCfg = { ext: 1, int: 1, floor: 1, ceil: 1, trim: 1, wood: 1, woodDark: 1, stone: 1, metal: 1, chair: 1, board: 0, panel: 0, glass: 0 };
+  const shadowCfg = { ext: 1, int: 1, floor: 1, ceil: 1, trim: 1, wood: 1, woodDark: 1, stone: 1, metal: 1, chair: 1, deskBlue: 1, chairBlue: 1, blueDark: 1, officeChair: 1, sofa: 1, ceramic: 1, board: 0, panel: 0, glass: 0 };
   const mtx = new THREE.Matrix4();
   const p3 = new THREE.Vector3();
   const s3 = new THREE.Vector3();
@@ -2435,6 +2595,17 @@ function teachGroundAt(x, z) {
     const xEdge = corrX - 3.3;
     if (Math.abs(z - zc) <= 1.15 && x >= xEdge - 2.2 && x <= xEdge) {
       h = Math.max(h, lvl * clamp((x - (xEdge - 2.2)) / 2.2, 0, 1));
+    }
+  }
+  /* 连廊西侧首层厕所地面 + 门前小踏步 */
+  for (let i = 0; i < TC.zs.length - 1; i++) {
+    const zc = (TC.zs[i] + D / 2 + TC.zs[i + 1] - D / 2) / 2;
+    const xT1 = corrX - 3.3, xT0 = xT1 - 4.2;
+    const zT0 = zc + 1.9, zT1 = zc + 8.1;
+    if (x >= xT0 && x <= xT1 && z >= zT0 && z <= zT1) h = Math.max(h, 0.15);
+    const zM = zc + 3.42, zF = zc + 6.58;
+    if (x >= xT0 - 0.42 && x < xT0 && ((Math.abs(z - zM) <= 0.62) || (Math.abs(z - zF) <= 0.62))) {
+      h = Math.max(h, 0.15 * clamp((x - (xT0 - 0.42)) / 0.42, 0, 1));
     }
   }
   for (let i = 0; i < TC.zs.length; i++) {
