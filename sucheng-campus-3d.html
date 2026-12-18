@@ -531,7 +531,7 @@ let sun, moon, hemi, ambient, skyMat, starField, cityMat;
 /* 【走廊光影修复 · 改动】走廊环境补光与光影过渡状态 */
 let corridorFill = null;
 const corrEnv = { f: 0 };
-const lightBase = { exposure: 1, sunI: 3, hemiI: 0.7, ambI: 0.2, fogD: 0.00042, bloomS: 0.24, lit: 1 };
+const lightBase = { exposure: 1, sunI: 3, hemiI: 0.7, ambI: 0.2, fogD: 0.00042, bloomS: 0.24, lit: 1, indoorOn: 0 };
 let maxAniso = 4;
 let clock, elapsed = 0;
 let ctrl = null;
@@ -553,6 +553,9 @@ let fpPosts = [];
 const lampSpots = [];
 
 const windowMats = [];
+/* 【室内灯光逻辑】教室/走廊/厕所顶灯材质与室内主灯：白天关闭，夜晚或光线昏暗时自动点亮 */
+const interiorLampMats = [];
+const interiorPointLights = [];
 const pickables = [];
 const flagMeshes = [];
 const MATS = {};
@@ -4088,6 +4091,12 @@ function makeTeachComplex(infos) {
       transparent: true, opacity: 0.24, depthWrite: false
     })
   };
+  /* 【室内灯光逻辑】登记教室/走廊/厕所顶灯材质：白天自然光充足时关闭（不发光），夜晚或昏暗时柔和点亮 */
+  M.tubeLight.userData.onEmissive = 1.35;
+  M.roundLight.userData.onEmissive = 1.1;
+  M.tubeLight.emissiveIntensity = 0;
+  M.roundLight.emissiveIntensity = 0;
+  interiorLampMats.push(M.tubeLight, M.roundLight);
 
   /* 带洞口的墙体网格：把墙面按洞口边界切分成小矩形，跳过洞口区域 */
   const gridX = (x0, x1, z, y0, y1, t, opens, key) => {
@@ -4267,6 +4276,8 @@ function makeTeachComplex(infos) {
   const segsBCD = teachBCDSegs();
   const buildTeachBCD = (BZ, idx, side, info) => {
     const BX = TC.x, wxL = BX - W / 2, wxR = BX + W / 2;
+    /* C(1)、B(2) 楼的西端外廊需开口，连接 B↔C 西端贯通连廊（五层） */
+    const linkWest = idx === 1 || idx === 2;
     const g = new THREE.Group();
     g.position.set(BX, 0, BZ);
     const edgeZ = side * (D / 2);
@@ -4313,7 +4324,8 @@ function makeTeachComplex(infos) {
       });
       [-1, 1].forEach(es => {
         const ex = es * (W / 2 - 0.13);
-        if (f === 0) {
+        const openEnd = f === 0 || (linkWest && es === -1);
+        if (openEnd) {
           const stub = (CD - 2.4) / 2;
           [-1, 1].forEach(sz => {
             const zz = corrZ + sz * (CD / 2 - stub / 2);
@@ -4336,7 +4348,8 @@ function makeTeachComplex(infos) {
       const cZc = BZ + corrZ;
       [-1, 1].forEach(sx => {
         const xa = BX + sx * (W / 2 - 0.13) - 0.16, xb = BX + sx * (W / 2 - 0.13) + 0.16;
-        if (f === 0) {
+        const openEnd = f === 0 || (linkWest && sx === -1);
+        if (openEnd) {
           addColRect(xa, xb, zcA, cZc - 1.2, fTop, fTop + FH);
           addColRect(xa, xb, cZc + 1.2, zcB, fTop, fTop + FH);
         } else {
@@ -4619,8 +4632,11 @@ function makeTeachComplex(infos) {
 
     /* 楼内两盏中性白主灯（无阴影，照亮整栋五层，不增加灯数量） */
     [0.28, 0.72].forEach(k => {
-      const pl = new THREE.PointLight(0xf6f8fb, 58, 52, 1.15);
+      const pl = new THREE.PointLight(0xf6f8fb, 50, 52, 1.15);
       pl.position.set(BX, PH + HB * k, BZ + hallZ);
+      pl.userData.baseIntensity = 50;
+      pl.intensity = 0;
+      interiorPointLights.push(pl);
       scene.add(pl);
     });
 
@@ -4639,29 +4655,68 @@ function makeTeachComplex(infos) {
   const corr = new THREE.Group();
   corr.position.set(corrX, 0, 0);
   const cw = 6.6;
+  /* 连廊西侧与公共厕所相接：每层留出两樘厕所门洞（男/女），首层另留上下台阶口 */
+  const TOILET_DOOR_GAP = 0.78;
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const z0 = TC.zs[i] + D / 2;
     const z1 = TC.zs[i + 1] - D / 2;
     const zc = (z0 + z1) / 2;
     const len = z1 - z0 + 0.6;
-    const zL0 = z0 - 0.3, zL1 = zc - 1.15, zR0 = zc + 1.15, zR1 = z1 + 0.3;
+    const doorGaps = [
+      [zc + 3.42 - TOILET_DOOR_GAP, zc + 3.42 + TOILET_DOOR_GAP],
+      [zc + 6.58 - TOILET_DOOR_GAP, zc + 6.58 + TOILET_DOOR_GAP]
+    ];
+    /* C-B 楼间中部连廊：西侧开一处横向支廊口（z 211~213.6），连接西端连接廊、公共厕所 */
+    if (i === 1) doorGaps.push([zc - 4.0, zc - 1.4]);
     for (let f = 0; f < TC.floors; f++) {
       const yf = PH + f * FH;
+      const fTop = yf + 0.3;
       corr.add(box(cw, 0.3, len, M.corrSlab, 0, yf + 0.15, zc));
-      [-1, 1].forEach(s => {
-        const rx = s * (cw / 2 - 0.13);
-        if (s === -1 && f === 0) {
-          /* 首层西侧留出上下连廊的台阶开口 */
-          const lL = zL1 - zL0, lR = zR1 - zR0;
-          addParapet(corr, 0.26, 0.84, lL, rx, yf + 0.30, (zL0 + zL1) / 2);
-          corr.add(box(0.32, 0.12, lL, MATS.coping, rx, yf + 1.2, (zL0 + zL1) / 2));
-          addParapet(corr, 0.26, 0.84, lR, rx, yf + 0.30, (zR0 + zR1) / 2);
-          corr.add(box(0.32, 0.12, lR, MATS.coping, rx, yf + 1.2, (zR0 + zR1) / 2));
-        } else {
-          addParapet(corr, 0.26, 0.84, len, rx, yf + 0.30, zc);
-          corr.add(box(0.32, 0.12, len, MATS.coping, rx, yf + 1.2, zc));
-        }
+      /* 东侧栏板：通长 */
+      const rxE = cw / 2 - 0.13;
+      addParapet(corr, 0.26, 0.84, len, rxE, yf + 0.30, zc);
+      corr.add(box(0.32, 0.12, len, MATS.coping, rxE, yf + 1.2, zc));
+      /* 西侧栏板：按台阶口/厕所门洞分段 */
+      const rxW = -(cw / 2 - 0.13);
+      const gaps = doorGaps.slice();
+      if (f === 0) gaps.push([zc - 1.15, zc + 1.15]);
+      gaps.sort((a, b) => a[0] - b[0]);
+      let cur = z0 - 0.3;
+      const segsW = [];
+      gaps.forEach(gp => {
+        const g0 = Math.max(cur, gp[0]), g1 = Math.min(z1 + 0.3, gp[1]);
+        if (g0 > cur + 0.05) segsW.push([cur, g0]);
+        cur = Math.max(cur, g1);
       });
+      if (cur < z1 + 0.3 - 0.05) segsW.push([cur, z1 + 0.3]);
+      segsW.forEach(sg => {
+        const sl = sg[1] - sg[0];
+        if (sl < 0.06) return;
+        const sm = (sg[0] + sg[1]) / 2;
+        addParapet(corr, 0.26, 0.84, sl, rxW, yf + 0.30, sm);
+        corr.add(box(0.32, 0.12, sl, MATS.coping, rxW, yf + 1.2, sm));
+      });
+      /* 西侧栏板碰撞（按层高分区，留台阶口与厕所门洞） */
+      const xcW = corrX + rxW;
+      const cgaps = doorGaps.slice();
+      if (f === 0) cgaps.push([zc - 1.15, zc + 1.15]);
+      cgaps.sort((a, b) => a[0] - b[0]);
+      let cur2 = z0;
+      const colSegs = [];
+      cgaps.forEach(gp => {
+        const g0 = Math.max(cur2, gp[0]), g1 = Math.min(z1, gp[1]);
+        if (g0 > cur2 + 0.03) colSegs.push([cur2, g0]);
+        cur2 = Math.max(cur2, g1);
+      });
+      if (cur2 < z1 - 0.03) colSegs.push([cur2, z1]);
+      colSegs.forEach(sg => {
+        if (sg[1] - sg[0] > 0.05) addColRect(xcW - 0.13, xcW + 0.13, sg[0], sg[1], fTop, fTop + FH);
+      });
+    }
+    /* 东侧栏板碰撞（全高通用） */
+    {
+      const xcE = corrX + (cw / 2 - 0.13);
+      fpTeachWalls.push({ x0: xcE - 0.13, x1: xcE + 0.13, z0: z0, z1: z1 });
     }
     /* 首层连廊西侧台阶（4 级，自草地升至连廊面 1.1 m） */
     {
@@ -4676,27 +4731,89 @@ function makeTeachComplex(infos) {
     [-1, 1].forEach(sx => [-1, 1].forEach(sz => {
       corr.add(box(0.3, HB, 0.3, MATS.white, sx * (cw / 2 - 0.2), PH + HB / 2, zc + sz * (len / 2 - 0.65)));
     }));
-    /* 首层连廊两侧栏杆碰撞（西侧留台阶开口） */
-    [-1, 1].forEach(sx => {
-      const xc = corrX + sx * (cw / 2 - 0.13);
-      if (sx === -1) {
-        fpTeachWalls.push({ x0: xc - 0.13, x1: xc + 0.13, z0: z0, z1: zc - 1.15 });
-        fpTeachWalls.push({ x0: xc - 0.13, x1: xc + 0.13, z0: zc + 1.15, z1: z1 });
-      } else {
-        fpTeachWalls.push({ x0: xc - 0.13, x1: xc + 0.13, z0: z0, z1: z1 });
-      }
-    });
     addBlock(corrX, zc, cw, len, 1);
   }
   corr.userData.info = {
     tag: 'CORRIDOR', title: 'A–D 楼逐层开放过道',
-    desc: '每层设一条开敞式过道（仅设栏板扶手，无玻璃封闭），位于四栋楼中部偏西，将培菁楼、群英楼、毓秀楼、正谊楼逐层串联；首层与各楼外廊及室内连通。',
+    desc: '每层设开敞式过道（仅设栏板扶手，无玻璃封闭），位于四栋楼中部偏西，将培菁楼、群英楼、毓秀楼、正谊楼逐层串联；A↔B、C↔D 经中部连廊直连，B↔C 经楼西端贯通连接廊相连；首层与各楼外廊及室内连通。',
     m1: '每层 1 条 · 贯通 5 层', m1l: '过道', m2: '5 层 · 层高 ' + TC.fh.toFixed(1) + ' m', m2l: '单栋标准层'
   };
   pickables.push(corr);
   scene.add(corr);
 
-  /* ---------- 连廊西侧首层公共厕所（男 / 女，仅首层，共 3 处） ---------- */
+  /* ---------- B↔C 西端贯通连接廊（五层）：绕过 C、B 两楼西端，连接 C 楼北外廊与 B 楼南外廊 ---------- */
+  {
+    const gal = new THREE.Group();
+    const zGal0 = TC.zs[1] - D / 2;          /* C 楼外廊外缘 z=189 */
+    const zGal1 = TC.zs[2] + D / 2;          /* B 楼外廊外缘 z=241 */
+    const zMidG = (zGal0 + zGal1) / 2;
+    const xIn = TC.x - TC.w / 2;             /* 楼西山墙外皮 x=-137 */
+    const xOut = xIn - 2.6;                  /* 连接廊外缘 x=-139.6 */
+    const xC = (xIn + xOut) / 2;
+    const galLen = zGal1 - zGal0;
+    const gapZ0 = TC.zs[1] + D / 2;          /* C-B 楼间 203..227 */
+    const gapZ1 = TC.zs[2] - D / 2;
+    for (let f = 0; f < TC.floors; f++) {
+      const yf = PH + f * FH;
+      const fTop = PH + 0.3 + f * FH;
+      gal.add(box(2.6, 0.3, galLen, M.corrSlab, xC, yf + 0.15, zMidG));
+      /* 西侧外栏板（通长） */
+      addParapet(gal, 0.26, 0.82, galLen, xOut + 0.13, yf + 0.30, zMidG);
+      gal.add(box(0.32, 0.12, galLen, MATS.coping, xOut + 0.13, yf + 1.22, zMidG));
+      /* 楼间段东侧栏板（在通往中部连廊的横向支廊口 z 211~213.6 处断开） */
+      const brZ0 = gapZ0 + 8.0, brZ1 = gapZ0 + 10.6;
+      [[gapZ0, brZ0], [brZ1, gapZ1]].forEach(sg => {
+        const sl = sg[1] - sg[0];
+        if (sl < 0.1) return;
+        const sm = (sg[0] + sg[1]) / 2;
+        addParapet(gal, 0.26, 0.82, sl, xIn - 0.13, yf + 0.30, sm);
+        gal.add(box(0.32, 0.12, sl, MATS.coping, xIn - 0.13, yf + 1.22, sm));
+      });
+      /* 南北两端封口栏板 */
+      [zGal0 + 0.13, zGal1 - 0.13].forEach(zz => {
+        addParapet(gal, 2.6, 0.82, 0.26, xC, yf + 0.30, zz);
+        gal.add(box(2.66, 0.12, 0.32, MATS.coping, xC, yf + 1.22, zz));
+      });
+      /* 圆形吸顶灯（白色，随昼夜自动开关） */
+      const ceilY = PH + (f + 1) * FH;
+      [194, 204, 215, 226, 236].forEach(zz => addI('roundLight', xC, ceilY - 0.045, zz, 1, 1, 1));
+      /* 碰撞（按楼层高度分区）：外栏板、楼间段内栏板、两端封口 */
+      addColRect(xOut + 0.13 - 0.16, xOut + 0.13 + 0.16, zGal0, zGal1, fTop, fTop + FH);
+      addColRect(xIn - 0.13 - 0.16, xIn - 0.13 + 0.16, gapZ0, brZ0, fTop, fTop + FH);
+      addColRect(xIn - 0.13 - 0.16, xIn - 0.13 + 0.16, brZ1, gapZ1, fTop, fTop + FH);
+      addColRect(xOut, xIn, zGal0 - 0.13, zGal0 + 0.13, fTop, fTop + FH);
+      addColRect(xOut, xIn, zGal1 - 0.13, zGal1 + 0.13, fTop, fTop + FH);
+      /* C-B 楼间横向支廊：连接西端连接廊与中部连廊（由此可进入 C-B 公共厕所） */
+      const xBr1 = corrX - cw / 2, xBr0 = xIn;
+      const xBrC = (xBr0 + xBr1) / 2, brLen = xBr1 - xBr0;
+      const zBr = (brZ0 + brZ1) / 2;
+      gal.add(box(brLen, 0.3, brZ1 - brZ0, M.corrSlab, xBrC, yf + 0.15, zBr));
+      [brZ0 + 0.13, brZ1 - 0.13].forEach(zz => {
+        addParapet(gal, brLen, 0.82, 0.26, xBrC, yf + 0.30, zz);
+        gal.add(box(brLen + 0.04, 0.12, 0.32, MATS.coping, xBrC, yf + 1.22, zz));
+      });
+      addColRect(xBr0, xBr1, brZ0 + 0.13 - 0.16, brZ0 + 0.13 + 0.16, fTop, fTop + FH);
+      addColRect(xBr0, xBr1, brZ1 - 0.13 - 0.16, brZ1 - 0.13 + 0.16, fTop, fTop + FH);
+      [xBr0 + 3.4, xBrC, xBr1 - 3.4].forEach(xx => addI('roundLight', xx, ceilY - 0.045, zBr, 1, 1, 1));
+    }
+    /* 支撑柱与顶部廊顶 */
+    [196, 206, 216, 226, 236].forEach(zz => {
+      gal.add(box(0.34, topY, 0.34, MATS.white, xOut + 0.22, topY / 2, zz));
+    });
+    gal.add(box(2.9, 0.26, galLen + 0.5, roofMat, xC, topY + 0.17, zMidG));
+    gal.add(box(3.0, 0.16, galLen + 0.6, MATS.coping, xC, topY + 0.38, zMidG));
+    /* 横向支廊顶棚与支撑柱 */
+    const brZ0g = gapZ0 + 8.0, brZ1g = gapZ0 + 10.6, zBrg = (brZ0g + brZ1g) / 2;
+    const xBr1g = corrX - cw / 2, xBrCg = (xIn + xBr1g) / 2, brLenG = xBr1g - xIn;
+    gal.add(box(brLenG + 0.4, 0.24, brZ1g - brZ0g + 0.3, roofMat, xBrCg, topY + 0.17, zBrg));
+    gal.add(box(brLenG + 0.5, 0.14, brZ1g - brZ0g + 0.4, MATS.coping, xBrCg, topY + 0.37, zBrg));
+    [-129.5, -120.6].forEach(xx => [brZ0g + 0.13, brZ1g - 0.13].forEach(zz => {
+      gal.add(box(0.32, topY, 0.32, MATS.white, xx, topY / 2, zz));
+    }));
+    scene.add(gal);
+  }
+
+  /* ---------- 连廊西侧公共厕所塔：贯通 1~5 层（男 / 女分间，共 3 处），每层由连廊进入 ---------- */
   function mkToiletSign(ch, bg) {
     const [c, x] = cv(128, 128);
     x.fillStyle = bg; x.fillRect(0, 0, 128, 128);
@@ -4707,7 +4824,6 @@ function makeTeachComplex(infos) {
     x.fillText(ch, 64, 68);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
-    /* 【PBR 升级 · 改动】标识牌同样改用物理材质（免风化处理，带微弱自发光便于夜间识别） */
     return new PhysicalMat({ map: t, roughness: 0.5, metalness: 0.08, __pbrNoWeather: true, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.18 });
   }
   const signMaleMat = mkToiletSign('男', '#2f6fb3');
@@ -4717,87 +4833,116 @@ function makeTeachComplex(infos) {
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const za0 = TC.zs[i] + D / 2, za1 = TC.zs[i + 1] - D / 2;
     const zc = (za0 + za1) / 2;
-    const TW = 4.2, TL = 6.2, TT = 0.22, wH = 3.05, fTop = 0.15;
-    const xT1 = corrX - cw / 2;
+    const TW = 4.2, TL = 6.2, TT = 0.22;
+    const xT1 = corrX - cw / 2;              /* 东外墙皮，紧邻连廊西缘 */
     const xT0 = xT1 - TW;
     const zT0 = zc + 1.9, zT1 = zT0 + TL;
     const zMid = zc + 5.0;
-    const zM = zc + 3.42, zF = zc + 6.58;
+    const zM = zc + 3.42, zF = zc + 6.58;    /* 男/女厕门中心（东墙，朝连廊） */
+    const dW = 1.2, dH = 2.15;
     toiletFootprints.push({ x0: xT0, x1: xT1, z0: zT0, z1: zT1 });
+    const cxT = (xT0 + xT1) / 2, czT = (zT0 + zT1) / 2;
     const xWc = xT0 + TT / 2, xEc = xT1 - TT / 2;
     const zN = zT0 + TT / 2, zS = zT1 - TT / 2;
-    const dW = 0.95, dH = 2.1;
-    /* 地板 + 屋面 */
-    addI('floor', (xT0 + xT1) / 2, fTop / 2, (zT0 + zT1) / 2, TW, fTop, TL);
-    addI('trim', (xT0 + xT1) / 2, wH + 0.11, (zT0 + zT1) / 2, TW + 0.5, 0.22, TL + 0.5);
-    addI('stone', (xT0 + xT1) / 2, wH + 0.26, (zT0 + zT1) / 2, TW + 0.2, 0.08, TL + 0.2);
-    /* 外墙：西墙开男女两门，中间隔墙分男女厕 */
-    const westOpens = [
-      { z0: zM - dW / 2, z1: zM + dW / 2, y0: fTop, y1: fTop + dH },
-      { z0: zF - dW / 2, z1: zF + dW / 2, y0: fTop, y1: fTop + dH }
-    ];
-    gridZ(xWc, zT0, zT1, 0, wH, TT, westOpens, 'int');
-    gridZ(xEc, zT0, zT1, 0, wH, TT, [], 'int');
-    gridX(xT0, xT1, zN, 0, wH, TT, [], 'int');
-    gridX(xT0, xT1, zS, 0, wH, TT, [], 'int');
-    gridX(xT0 + TT, xT1 - TT, zMid, fTop, wH, 0.16, [], 'int');
-    /* 门套 + 门扇 + 男/女标识牌 */
-    [[zM, signMaleMat], [zF, signFemaleMat]].forEach(it => {
-      const zd = it[0], sm = it[1];
-      addI('trim', xWc, fTop + dH / 2 + 0.08, zd - dW / 2 - 0.07, TT + 0.08, dH + 0.16, 0.14);
-      addI('trim', xWc, fTop + dH / 2 + 0.08, zd + dW / 2 + 0.07, TT + 0.08, dH + 0.16, 0.14);
-      addI('trim', xWc, fTop + dH + 0.08, zd, TT + 0.08, 0.16, dW + 0.28);
-      addI('wood', xT0 + TT + 0.44, fTop + 1.03, zd + dW / 2 - 0.07, 0.86, 2.06, 0.06);
-      const sg = new THREE.Mesh(signGeo, sm);
-      sg.position.set(xT0 - 0.035, fTop + dH + 0.5, zd);
-      sg.rotation.y = -Math.PI / 2;
-      scene.add(sg);
-      addI('stone', xT0 - 0.16, fTop / 2, zd, 0.32, fTop, 1.15);
-    });
-    /* 洁具与隔间 */
     const xIn0 = xT0 + TT, xIn1 = xT1 - TT;
-    const rooms = [
-      { male: true, z0: zT0 + TT, z1: zMid - 0.08 },
-      { male: false, z0: zMid + 0.08, z1: zT1 - TT }
-    ];
-    rooms.forEach(rm => {
-      const zcR = (rm.z0 + rm.z1) / 2;
-      addI('tubeLight', (xT0 + xT1) / 2, wH - 0.12, zcR, 1.3, 0.06, 0.16);
-      /* 东侧蹲位隔间 2 间 */
-      for (let k = 0; k < 2; k++) {
-        const zSt = rm.z0 + 0.72 + k * 1.18;
-        [-0.53, 0.53].forEach(dz => {
-          addI('int', xIn1 - 0.72, fTop + 0.72, zSt + dz, 1.4, 1.44, 0.07);
-        });
-        addI('int', xIn1 - 1.42, fTop + 0.92, zSt - 0.2, 0.07, 1.2, 0.66);
-        addI('ceramic', xIn1 - 0.55, fTop + 0.2, zSt, 0.42, 0.4, 0.55);
-        addI('ceramic', xIn1 - 0.14, fTop + 0.58, zSt, 0.16, 0.45, 0.5);
-      }
-      if (rm.male) {
-        [xIn0 + 2.35, xIn0 + 2.9].forEach(ux => {
-          addI('ceramic', ux, fTop + 0.82, zMid - 0.16, 0.34, 0.46, 0.2);
-        });
-      }
-      /* 洗手台 + 镜子（靠端墙） */
-      const basinZ = rm.male ? rm.z0 + 0.28 : rm.z1 - 0.28;
-      const bCx = xIn0 + 0.98;
-      addI('stone', bCx, fTop + 0.8, basinZ, 1.5, 0.1, 0.46);
-      addI('wood', bCx, fTop + 0.38, basinZ, 1.36, 0.74, 0.4);
-      [bCx - 0.42, bCx + 0.42].forEach(bx => {
-        addI('ceramic', bx, fTop + 0.91, basinZ, 0.44, 0.14, 0.34);
+    const xInC = (xIn0 + xIn1) / 2;
+    /* 基座 + 屋顶压顶 */
+    addI('stone', cxT, PH / 2, czT, TW + 0.12, PH, TL + 0.12);
+    addI('trim', cxT, topY + 0.12, czT, TW + 0.44, 0.24, TL + 0.44);
+    addI('stone', cxT, topY + 0.28, czT, TW + 0.2, 0.08, TL + 0.2);
+
+    for (let f = 0; f < TC.floors; f++) {
+      const y0 = PH + 0.3 + f * FH;          /* 与连廊楼面同高：1.1 + 4.3f */
+      const wTop = Math.min(y0 + FH, topY);
+      const ceilC = wTop - 0.38;
+      /* 楼板 + 白色吊顶 */
+      addI('floor', cxT, y0 - 0.15, czT, TW, 0.3, TL);
+      addI('ceil', cxT, ceilC, czT, TW - 0.1, 0.16, TL - 0.1);
+      /* 白色瓷砖外墙（东墙开男/女两门，门朝连廊） */
+      const eastOpens = [
+        { z0: zM - dW / 2, z1: zM + dW / 2, y0: y0, y1: y0 + dH },
+        { z0: zF - dW / 2, z1: zF + dW / 2, y0: y0, y1: y0 + dH }
+      ];
+      gridZ(xEc, zT0, zT1, y0, wTop, TT, eastOpens, 'tile');
+      gridZ(xWc, zT0, zT1, y0, wTop, TT, [], 'tile');
+      gridX(xT0, xT1, zN, y0, wTop, TT, [], 'tile');
+      gridX(xT0, xT1, zS, y0, wTop, TT, [], 'tile');
+      gridX(xT0 + TT, xT1 - TT, zMid, y0, wTop, 0.16, [], 'tile');
+      /* 西墙高窗（采光通风） */
+      addI('trim', xT0 - 0.02, y0 + 2.5, czT, 0.06, 0.92, 1.5);
+      addI('glass', xT0 - 0.04, y0 + 2.5, czT, 0.04, 0.7, 1.28);
+      /* 门套 + 敞开木门扇 + 朝向连廊的男/女标识牌 */
+      [[zM, signMaleMat], [zF, signFemaleMat]].forEach(it => {
+        const zd = it[0], sm = it[1];
+        addI('trim', xT1 - 0.03, y0 + dH / 2 + 0.09, zd - dW / 2 - 0.07, 0.12, dH + 0.18, 0.14);
+        addI('trim', xT1 - 0.03, y0 + dH / 2 + 0.09, zd + dW / 2 + 0.07, 0.12, dH + 0.18, 0.14);
+        addI('trim', xT1 - 0.03, y0 + dH + 0.08, zd, 0.12, 0.16, dW + 0.28);
+        addI('wood', xIn1 - 0.42, y0 + 1.05, zd + dW / 2 - 0.08, 0.8, 2.06, 0.055);
+        const sg = new THREE.Mesh(signGeo, sm);
+        sg.position.set(xT1 + 0.035, y0 + dH + 0.52, zd);
+        sg.rotation.y = Math.PI / 2;
+        scene.add(sg);
       });
-      const mz = rm.male ? rm.z0 + 0.05 : rm.z1 - 0.05;
-      addI('glass', bCx, fTop + 1.62, mz, 1.3, 0.75, 0.04);
-    });
-    /* 碰撞：外墙（西墙留门洞）+ 中间隔墙 */
-    const wsegs = [[zT0, zM - dW / 2], [zM + dW / 2, zF - dW / 2], [zF + dW / 2, zT1]];
-    wsegs.forEach(sg => {
-      if (sg[1] > sg[0] + 0.02) addColRect(xWc - TT / 2, xWc + TT / 2, sg[0], sg[1]);
-    });
-    addColRect(xEc - TT / 2, xEc + TT / 2, zT0, zT1);
-    addColRect(xT0, xT1, zN - TT / 2, zN + TT / 2);
-    addColRect(xT0, xT1, zS - TT / 2, zS + TT / 2);
-    addColRect(xT0 + TT, xT1 - TT, zMid - 0.08, zMid + 0.08);
+
+      /* 男/女厕内部：蹲位隔间、洗手台+镜子、小便器（男厕）、吊装灯管 */
+      const rooms = [
+        { male: true, z0: zT0 + TT, z1: zMid - 0.08 },
+        { male: false, z0: zMid + 0.08, z1: zT1 - TT }
+      ];
+      rooms.forEach(rm => {
+        const zcR = (rm.z0 + rm.z1) / 2;
+        const zBack = rm.male ? rm.z0 : rm.z1;   /* 靠端墙一侧 */
+        const inDir = rm.male ? -1 : 1;          /* 由隔间前沿指向端墙/隔间内部的 z 方向 */
+        const zFront = zBack - inDir * 1.24;     /* 隔间前沿 */
+        /* 吊装灯管（随昼夜自动开关） */
+        addI('tubeLight', xInC, ceilC - 0.11, zcR, 1.05, 0.06, 0.16);
+        /* 靠端墙 2 间蹲位隔间（沿 x 排布） */
+        for (let k = 0; k < 2; k++) {
+          const sx0 = xIn0 + 0.04 + k * 1.16;
+          const sxC = sx0 + 0.56;
+          /* 侧隔断板 */
+          addI('int', sx0 + 1.12, y0 + 0.88, zFront + inDir * 0.62, 0.06, 1.72, 1.24);
+          /* 前沿隔断板（留 0.6m 门洞 + 上梁） */
+          addI('int', sx0 + 0.13, y0 + 0.88, zFront, 0.26, 1.72, 0.06);
+          addI('int', sx0 + 0.99, y0 + 0.88, zFront, 0.26, 1.72, 0.06);
+          addI('int', sxC, y0 + 1.62, zFront, 0.62, 0.26, 0.06);
+          /* 敞开的隔间门板 */
+          addI('wood', sx0 + 0.27, y0 + 0.80, zFront + inDir * 0.34, 0.035, 1.42, 0.66);
+          /* 蹲便器 + 墙挂水箱 + 冲水按钮 */
+          addI('ceramic', sxC, y0 + 0.10, zFront + inDir * 0.66, 0.44, 0.20, 0.58);
+          addI('ceramic', sxC, y0 + 0.52, zBack + (-inDir) * 0.10, 0.38, 0.42, 0.16);
+          addI('metal', sxC, y0 + 0.60, zBack + (-inDir) * 0.20, 0.10, 0.10, 0.05);
+        }
+        /* 洗手台 + 洗手盆 + 水龙头 + 镜子（靠中间隔墙） */
+        const zBasin = rm.male ? (zMid - 0.08 - 0.26) : (zMid + 0.08 + 0.26);
+        const bCx = xIn1 - 0.95;
+        addI('stone', bCx, y0 + 0.80, zBasin, 1.5, 0.1, 0.46);
+        addI('wood', bCx, y0 + 0.38, zBasin, 1.36, 0.74, 0.40);
+        [bCx - 0.42, bCx + 0.42].forEach(bx => {
+          addI('ceramic', bx, y0 + 0.91, zBasin, 0.44, 0.14, 0.34);
+          addI('metal', bx, y0 + 1.04, zBasin + (rm.male ? 0.14 : -0.14), 0.06, 0.18, 0.06);
+        });
+        const zMir = zMid + (rm.male ? -0.115 : 0.115);
+        addI('glass', bCx, y0 + 1.68, zMir, 1.3, 0.75, 0.035);
+        /* 男厕小便器（西墙） */
+        if (rm.male) {
+          [zFront + 0.34, zFront + 0.80].forEach(uz => {
+            addI('ceramic', xIn0 + 0.13, y0 + 0.84, uz, 0.22, 0.46, 0.36);
+            addI('ceramic', xIn0 + 0.05, y0 + 1.12, uz, 0.10, 0.16, 0.30);
+          });
+        }
+      });
+
+      /* 碰撞：外墙（东墙留门洞）+ 中间隔墙，按层高分区 */
+      const eastSegs = [[zT0, zM - dW / 2], [zM + dW / 2, zF - dW / 2], [zF + dW / 2, zT1]];
+      eastSegs.forEach(sg => {
+        if (sg[1] > sg[0] + 0.02) addColRect(xEc - TT / 2, xEc + TT / 2, sg[0], sg[1], y0, wTop);
+      });
+      addColRect(xWc - TT / 2, xWc + TT / 2, zT0, zT1, y0, wTop);
+      addColRect(xT0, xT1, zN - TT / 2, zN + TT / 2, y0, wTop);
+      addColRect(xT0, xT1, zS - TT / 2, zS + TT / 2, y0, wTop);
+      addColRect(xT0 + TT, xT1 - TT, zMid - 0.08, zMid + 0.08, y0, wTop);
+    }
   }
 
   /* ---------- 楼间空地：各退离楼体 5.2m 种一排紧凑向上的树（避开正门、连廊与厕所） ---------- */
@@ -5231,8 +5376,11 @@ function makeTeachComplex(infos) {
 
     /* 楼内两盏中性白主灯（无阴影，照亮整栋五层） */
     [0.28, 0.72].forEach(k => {
-      const pl = new THREE.PointLight(0xf6f8fb, 58, 52, 1.15);
+      const pl = new THREE.PointLight(0xf6f8fb, 50, 52, 1.15);
       pl.position.set(BX, PH + HB * k, BZ + hallZ);
+      pl.userData.baseIntensity = 50;
+      pl.intensity = 0;
+      interiorPointLights.push(pl);
       scene.add(pl);
     });
 
@@ -5292,17 +5440,6 @@ function teachGroundAt(x, z, footY) {
       h = Math.max(h, lvl * clamp((x - (xEdge - 2.2)) / 2.2, 0, 1));
     }
   }
-  /* 连廊西侧首层厕所地面 + 门前小踏步 */
-  for (let i = 0; i < TC.zs.length - 1; i++) {
-    const zc = (TC.zs[i] + D / 2 + TC.zs[i + 1] - D / 2) / 2;
-    const xT1 = corrX - 3.3, xT0 = xT1 - 4.2;
-    const zT0 = zc + 1.9, zT1 = zc + 8.1;
-    if (x >= xT0 && x <= xT1 && z >= zT0 && z <= zT1) h = Math.max(h, 0.15);
-    const zM = zc + 3.42, zF = zc + 6.58;
-    if (x >= xT0 - 0.42 && x < xT0 && ((Math.abs(z - zM) <= 0.62) || (Math.abs(z - zF) <= 0.62))) {
-      h = Math.max(h, 0.15 * clamp((x - (xT0 - 0.42)) / 0.42, 0, 1));
-    }
-  }
   for (let i = 0; i < TC.zs.length; i++) {
     const isA = i === 3;
     const BX = isA ? TCA.x : TC.x, BZ = TC.zs[i];
@@ -5347,6 +5484,28 @@ function teachGroundAt(x, z, footY) {
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const z0 = TC.zs[i] + D / 2, z1 = TC.zs[i + 1] - D / 2;
     if (Math.abs(x - corrX) <= 3.3 && z >= z0 && z <= z1) {
+      for (let f = 0; f < 5; f++) cand.push(yF(f));
+    }
+  }
+  /* B↔C 西端贯通连接廊各层（x -139.6~-137，z 189~241） */
+  {
+    const zG0 = TC.zs[1] - D / 2, zG1 = TC.zs[2] + D / 2;
+    const xInG = TC.x - W / 2, xOutG = xInG - 2.6;
+    if (x >= xOutG - 0.1 && x <= xInG + 0.12 && z >= zG0 - 0.05 && z <= zG1 + 0.05) {
+      for (let f = 0; f < 5; f++) cand.push(yF(f));
+    }
+    /* C-B 横向支廊（连接西端连接廊与中部连廊，通往 C-B 公共厕所） */
+    const zBr0 = TC.zs[1] + D / 2 + 8.0, zBr1 = TC.zs[1] + D / 2 + 10.6;
+    if (x >= xOutG - 0.1 && x <= corrX - 3.3 + 0.12 && z >= zBr0 - 0.05 && z <= zBr1 + 0.05) {
+      for (let f = 0; f < 5; f++) cand.push(yF(f));
+    }
+  }
+  /* 连廊西侧 1~5 层公共厕所塔各层地面 */
+  for (let i = 0; i < TC.zs.length - 1; i++) {
+    const zc = (TC.zs[i] + D / 2 + TC.zs[i + 1] - D / 2) / 2;
+    const xT1 = corrX - 3.3, xT0 = xT1 - 4.2;
+    const zT0 = zc + 1.9, zT1 = zT0 + 6.2;
+    if (x >= xT0 - 0.05 && x <= xT1 + 0.12 && z >= zT0 - 0.05 && z <= zT1 + 0.05) {
       for (let f = 0; f < 5; f++) cand.push(yF(f));
     }
   }
@@ -7484,6 +7643,19 @@ function applyTime(t) {
   const lampI = clamp(Math.max((0.25 - t) / 0.08, (t - 0.73) / 0.08), 0, 1);
   for (let i = 0; i < lampMats.length; i++) lampMats[i].emissiveIntensity = lampI * 5.0;
 
+  /* 【室内灯光逻辑】教室、走廊、厕所顶灯：白天自然光充足时关闭，依靠自然漫反射照明；
+     仅当夜色降临或光线昏暗（清晨/傍晚/夜晚）时自动点亮，开启后亮度柔和、不刺眼 */
+  const indoorOn = clamp((0.46 - litF) / 0.30, 0, 1);
+  for (let i = 0; i < interiorLampMats.length; i++) {
+    const im = interiorLampMats[i];
+    im.emissiveIntensity = indoorOn * (im.userData.onEmissive || 1.3);
+  }
+  for (let i = 0; i < interiorPointLights.length; i++) {
+    const pl = interiorPointLights[i];
+    pl.intensity = indoorOn * (pl.userData.baseIntensity || 50) * 0.78;
+  }
+  lightBase.indoorOn = indoorOn;
+
   /* 远景城市剪影色 */
   if (cityMat) {
     const dy = clamp(lerp(a.sunI, b.sunI) / 3.0, 0, 1);
@@ -7659,6 +7831,18 @@ function corridorTargetFactor() {
       if (z >= z0 && z <= z1) return 1;
     }
   }
+  /* 连廊西侧公共厕所塔（1~5 层） */
+  for (let i = 0; i < TC.zs.length - 1; i++) {
+    const zc = (TC.zs[i] + TC.d / 2 + TC.zs[i + 1] - TC.d / 2) / 2;
+    const xT1 = corrX2 - 3.3, xT0 = xT1 - 4.2;
+    const zT0 = zc + 1.9, zT1 = zT0 + 6.2;
+    if (x > xT0 - 0.1 && x < xT1 + 0.1 && z > zT0 - 0.1 && z < zT1 + 0.1) return 1;
+  }
+  /* B↔C 西端贯通连接廊 + C-B 横向支廊 */
+  const xInG = TC.x - TC.w / 2, xOutG = xInG - 2.6;
+  if (x > xOutG - 0.1 && x < xInG + 0.1 && z > TC.zs[1] - TC.d / 2 - 0.1 && z < TC.zs[2] + TC.d / 2 + 0.1) return 1;
+  const zBr0 = TC.zs[1] + TC.d / 2 + 8.0, zBr1 = TC.zs[1] + TC.d / 2 + 10.6;
+  if (x >= xOutG - 0.1 && x <= corrX2 - 3.3 + 0.1 && z >= zBr0 - 0.1 && z <= zBr1 + 0.1) return 1;
   return 0;
 }
 function updateCorridorAtmosphere(delta) {
