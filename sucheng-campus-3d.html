@@ -648,6 +648,7 @@ const foliageMats = [];
 const foliageMeshes = [];
 const _pbrFlatCache = new Map();
 const _pbrWeatherCache = new WeakMap();
+const _pbrWeatherCacheNR = new WeakMap();
 
 function pbrHash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
@@ -800,8 +801,10 @@ function pbrFlatMaps(hex, cat) {
   return entry;
 }
 /* 对已有 canvas 贴图做低饱和、斑驳、裂纹、污渍处理并派生 PBR 贴图 */
-function pbrWeatherMaps(src) {
-  if (_pbrWeatherCache.has(src)) return _pbrWeatherCache.get(src);
+function pbrWeatherMaps(src, opts) {
+  const noRed = !!(opts && opts.noRed);
+  const cache = noRed ? _pbrWeatherCacheNR : _pbrWeatherCache;
+  if (cache.has(src)) return cache.get(src);
   const w = src.width, h = src.height;
   const [c, x] = cv(w, h);
   x.drawImage(src, 0, 0);
@@ -847,32 +850,107 @@ function pbrWeatherMaps(src) {
       x.fillRect(px, 0, 1 + Math.random() * 3, h * (0.2 + Math.random() * 0.4));
     }
   }
-  /* 推导法线/粗糙/AO */
+
+  /* 【砂面红漆假大砖 · 改动】仅把建筑外墙贴图中“原本红色”的像素替换为平整砂面红漆 + 画上去的大块矩形分格线；
+     白/灰/玻璃/门窗/饰条等非红像素全部原样保留（像素级识别，不新增任何几何） */
   const S = 128;
+  let redMask = null, hasRed = false;
+  if (!noRed && area > 30000) {
+    try {
+      const [mc, mx] = cv(S, S);
+      mx.drawImage(c, 0, 0, S, S);
+      const md = mx.getImageData(0, 0, S, S).data;
+      /* 先在原图尺度判断红像素比例并做像素替换 */
+      const img = x.getImageData(0, 0, w, h);
+      const d = img.data;
+      const T = buildCorridorMaps();
+      const patC = T.red.baseCanvas;
+      const pdata = patC.getContext('2d').getImageData(0, 0, patC.width, patC.height).data;
+      const PW = patC.width;
+      let redCount = 0;
+      for (let py = 0; py < h; py++) {
+        /* 分格尺寸 128×58px（标准开间贴图 2 列 × 4 行，跨贴图平铺无缝） */
+        const sv = Math.floor(((py % 116) / 116) * PW) * PW;
+        for (let px = 0; px < w; px++) {
+          const i = (py * w + px) * 4;
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          if (r > 72 && r > g * 1.18 && r > b * 1.20) {
+            redCount++;
+            const su = Math.floor(((px % 256) / 256) * PW);
+            const pi = (sv + su) * 4;
+            const lum = r * 0.299 + g * 0.587 + b * 0.114;
+            const shade = clamp(0.88 + (lum / 255) * 0.16, 0.9, 1.05);
+            d[i] = Math.min(255, pdata[pi] * shade);
+            d[i + 1] = Math.min(255, pdata[pi + 1] * shade);
+            d[i + 2] = Math.min(255, pdata[pi + 2] * shade);
+          }
+        }
+      }
+      if (redCount > area * 0.015) {
+        hasRed = true;
+        x.putImageData(img, 0, 0);
+        redMask = new Uint8Array(S * S);
+        for (let py = 0; py < S; py++) {
+          for (let px = 0; px < S; px++) {
+            const i = (py * S + px) * 4;
+            const r = md[i], g = md[i + 1], b = md[i + 2];
+            if (r > 70 && r > g * 1.16 && r > b * 1.18) redMask[py * S + px] = 1;
+          }
+        }
+      }
+    } catch (e) { hasRed = false; redMask = null; }
+  }
+
+  /* 推导法线/粗糙/AO */
   const [lc, lx] = cv(S, S);
   lx.drawImage(c, 0, 0, S, S);
   const hgt = new Float32Array(S * S);
   try {
     const ld = lx.getImageData(0, 0, S, S).data;
     for (let i = 0; i < S * S; i++) {
-      const grey = (ld[i * 4] * 0.299 + ld[i * 4 + 1] * 0.587 + ld[i * 4 + 2] * 0.114) / 255;
-      hgt[i] = clamp(grey * 0.75 + 0.25 * pbrHash2(i * 0.23 + 1.7, i * 0.07 + 4.2), 0, 1);
+      if (redMask && redMask[i]) {
+        /* 红漆假大砖区域：细腻微弱砂粒法线（无砖缝凹凸） */
+        hgt[i] = clamp(0.5 + (pbrHash2(i * 1.7 + 3.1, i * 0.9 + 7.3) - 0.5) * 0.30, 0, 1);
+      } else {
+        const grey = (ld[i * 4] * 0.299 + ld[i * 4 + 1] * 0.587 + ld[i * 4 + 2] * 0.114) / 255;
+        hgt[i] = clamp(grey * 0.75 + 0.25 * pbrHash2(i * 0.23 + 1.7, i * 0.07 + 4.2), 0, 1);
+      }
     }
   } catch (e) {
     const hf = pbrHeightField(S, 0.5, isGreen ? 'grass' : 'stucco');
     hgt.set(hf);
   }
   const dc = pbrDataCanvases(hgt, S, 2.1 + (w % 31));
-  const entry = { canvas: c, normal: dc.normal, rough: dc.rough, ao: dc.ao };
-  _pbrWeatherCache.set(src, entry);
+  if (hasRed && redMask) {
+    try {
+      const rctx = dc.rough.getContext('2d');
+      const rim = rctx.getImageData(0, 0, S, S);
+      const actx = dc.ao.getContext('2d');
+      const aim = actx.getImageData(0, 0, S, S);
+      for (let i = 0; i < S * S; i++) {
+        if (!redMask[i]) continue;
+        const n = pbrHash2(i * 0.7 + 1.3, i * 0.3 + 4.1);
+        const rg = Math.round(clamp(0.50 + (n - 0.5) * 0.08, 0.35, 0.72) * 255);
+        rim.data[i * 4] = rg; rim.data[i * 4 + 1] = rg; rim.data[i * 4 + 2] = rg;
+        const ag = Math.round(clamp(0.94 + (n - 0.5) * 0.04, 0.5, 1) * 255);
+        aim.data[i * 4] = ag; aim.data[i * 4 + 1] = ag; aim.data[i * 4 + 2] = ag;
+      }
+      rctx.putImageData(rim, 0, 0);
+      actx.putImageData(aim, 0, 0);
+    } catch (e) { /* ignore */ }
+  }
+  const entry = { canvas: c, normal: dc.normal, rough: dc.rough, ao: dc.ao, hasRed: hasRed };
+  cache.set(src, entry);
   return entry;
 }
+
 /* 把普通标准材质参数升级为 MeshPhysicalMaterial 参数（自动挂载 PBR 贴图） */
 function pbrPrepareParams(p0) {
   const p = Object.assign({}, p0);
   const skipWeather = !!p.__pbrNoWeather || !!p.__pbrSkip;
+  const skipRed = !!p.__pbrRedSkip;
   const isFoliage = !!p.__pbrFoliage;
-  delete p.__pbrNoWeather; delete p.__pbrSkip; delete p.__pbrFoliage;
+  delete p.__pbrNoWeather; delete p.__pbrSkip; delete p.__pbrFoliage; delete p.__pbrRedSkip;
   const transparent = !!p.transparent && (p.opacity === undefined || p.opacity < 0.92);
   const isEmissivePanel = !p.map && p.emissive !== undefined && (p.emissiveIntensity || 0) > 0.8;
   const colObj = new THREE.Color(p.color === undefined ? 0xffffff : p.color);
@@ -886,16 +964,28 @@ function pbrPrepareParams(p0) {
   if (!isFoliage && !transparent && !isEmissivePanel && !skipWeather) {
     const img = p.map && p.map.image;
     if (img && img.getContext && img.width > 1) {
-      const wk = pbrWeatherMaps(img);
+      const wk = pbrWeatherMaps(img, { noRed: skipRed });
       const rx = p.map.repeat ? p.map.repeat.x : 1, ry = p.map.repeat ? p.map.repeat.y : 1;
       p.map = pbrCanvasTex(wk.canvas, rx, ry, true, maxAniso);
       p.normalMap = pbrCanvasTex(wk.normal, rx, ry, false, maxAniso);
       p.roughnessMap = pbrCanvasTex(wk.rough, rx, ry, false, maxAniso);
       p.aoMap = pbrCanvasTex(wk.ao, rx, ry, false, maxAniso);
-      p.normalScale = new THREE.Vector2(0.82, 0.82);
+      p.normalScale = new THREE.Vector2(0.72, 0.72);
       p.aoMapIntensity = 0.85;
       p.roughness = clamp((p.roughness === undefined ? 0.8 : p.roughness) * 1.02, 0.08, 1);
       delete p.bumpMap; delete p.bumpScale;
+      if (wk.hasRed) {
+        /* 【砂面红漆假大砖 · 改动】红区：细腻弱法线、中等偏低粗糙度（贴图控制 ~0.5）、柔和漆面弱反光 */
+        p.normalScale = new THREE.Vector2(0.62, 0.62);
+        p.aoMapIntensity = 0.8;
+        p.roughness = 1.0;
+        p.clearcoat = 0.05;
+        p.clearcoatRoughness = 0.45;
+        p.specularIntensity = 0.5;
+        p.envMapIntensity = 0.45;
+        p.sheen = 0.08;
+        p.sheenRoughness = 0.82;
+      }
     } else if (!p.map && !p.vertexColors && p.color !== undefined && !p.alphaMap) {
       const fm = pbrFlatMaps(colObj.getHex(), cat);
       p.map = pbrCanvasTex(fm.base, 1, 1, true, maxAniso);
@@ -1191,13 +1281,13 @@ function setupPostFX() {
       origOverride();
       for (let i = 0; i < foliageMeshes.length; i++) foliageMeshes[i].visible = false;
     };
-    bloomPass = new POST_MODULES.UnrealBloomPass(new THREE.Vector2(s.w, s.h), 0.26, 0.45, 1.32);
-    shaftPass = new POST_MODULES.ShaderPass(SUN_SHAFT_SHADER);
+    /* 【太阳眩光修复 · 改动】收紧泛光（低强度/小光斑/高阈值），移除会产生白色放射长条射线的 SunShaft pass，只保留柔和日晕 */
+    bloomPass = new POST_MODULES.UnrealBloomPass(new THREE.Vector2(s.w, s.h), 0.14, 0.22, 1.58);
+    shaftPass = null;
     outputPass = new POST_MODULES.OutputPass();
     composer.addPass(renderPass);
     composer.addPass(gtaoPass);
     composer.addPass(bloomPass);
-    composer.addPass(shaftPass);
     composer.addPass(outputPass);
   } catch (e) {
     console.warn('[postfx] init failed', e);
@@ -2014,15 +2104,15 @@ function buildCorridorMaps() {
     rbx.fillRect(px, py, 1 + Math.random() * 1.4, 1 + Math.random() * 1.4);
   }
   /* 大矩形分格线：2×2 格（每格 1.2m×0.8m），只是画上去的深色细线 */
-  rbx.strokeStyle = 'rgba(54,30,24,0.78)';
-  rbx.lineWidth = 3.2;
+  rbx.strokeStyle = 'rgba(54,30,24,0.56)';
+  rbx.lineWidth = 2.0;
   for (let i = 0; i <= 2; i++) {
     const p = i * RB / 2;
     rbx.beginPath(); rbx.moveTo(p, 0); rbx.lineTo(p, RB); rbx.stroke();
     rbx.beginPath(); rbx.moveTo(0, p); rbx.lineTo(RB, p); rbx.stroke();
   }
-  rbx.strokeStyle = 'rgba(255,225,205,0.10)';
-  rbx.lineWidth = 1.4;
+  rbx.strokeStyle = 'rgba(255,225,205,0.055)';
+  rbx.lineWidth = 1.1;
   for (let i = 0; i <= 2; i++) {
     const p = i * RB / 2 + 2.4;
     rbx.beginPath(); rbx.moveTo(p, 0); rbx.lineTo(p, RB); rbx.stroke();
@@ -2044,15 +2134,16 @@ function buildCorridorMaps() {
     for (let x = 0; x < RS; x++) {
       const fine = hash2(x * 1.31 + 3.1, y * 1.47 + 7.7);
       const fine2 = hash2(x * 2.9 + 11.3, y * 2.7 + 2.9);
-      let hgt = 0.5 + (fine - 0.5) * 0.62 + (fine2 - 0.5) * 0.26;
+      /* 细砂面漆：沙粒细腻微弱，近看才有轻微颗粒；大格线只轻微压暗，不做深槽 */
+      let hgt = 0.5 + (fine - 0.5) * 0.30 + (fine2 - 0.5) * 0.12;
       const gx = Math.min(x % (RS / 2), RS / 2 - x % (RS / 2));
       const gy = Math.min(y % (RS / 2), RS / 2 - y % (RS / 2));
       const dLine = Math.min(gx, gy);
-      if (dLine < 1.6) hgt -= 0.42 * (1 - dLine / 1.6);
+      if (dLine < 1.2) hgt -= 0.07 * (1 - dLine / 1.2);
       rH[y * RS + x] = clamp(hgt, 0, 1);
     }
   }
-  const rNormal = pbrNormalCanvas(rH, RS, 3.0);
+  const rNormal = pbrNormalCanvas(rH, RS, 1.15);
   const [rRough, rAoC] = (() => {
     const [rc, rx] = cv(RS, RS), [ac, ax] = cv(RS, RS);
     const ir = rx.createImageData(RS, RS), ia = ax.createImageData(RS, RS);
@@ -2064,8 +2155,8 @@ function buildCorridorMaps() {
         const lineK = Math.min(gx, gy) < 1.7 ? 1 : 0;
         const n = hash2(x * 1.1 + 4.1, y * 1.3 + 8.2);
         const patch = Math.sin(x * 0.035 + 1.2) * Math.sin(y * 0.03 + 0.4) * 0.04;
-        const rv = clamp(0.58 + (n - 0.5) * 0.12 + patch + lineK * 0.16, 0.4, 0.92);
-        const av = clamp(lineK ? 0.72 : 0.94 + (n - 0.5) * 0.05, 0.5, 1);
+        const rv = clamp(0.50 + (n - 0.5) * 0.08 + patch * 0.75 + lineK * 0.08, 0.36, 0.72);
+        const av = clamp(lineK ? 0.86 : 0.95 + (n - 0.5) * 0.04, 0.5, 1);
         const r8 = Math.round(rv * 255), a8 = Math.round(av * 255);
         ir.data[i * 4] = r8; ir.data[i * 4 + 1] = r8; ir.data[i * 4 + 2] = r8; ir.data[i * 4 + 3] = 255;
         ia.data[i * 4] = a8; ia.data[i * 4 + 1] = a8; ia.data[i * 4 + 2] = a8; ia.data[i * 4 + 3] = 255;
@@ -2211,7 +2302,7 @@ function buildCorridorMaps() {
   })();
 
   _corrTexCache = {
-    red: { map: corridorGrayTex(rbc, true), normal: corridorGrayTex(rNormal, false), rough: corridorGrayTex(rRough, false), ao: corridorGrayTex(rAoC, false) },
+    red: { map: corridorGrayTex(rbc, true), normal: corridorGrayTex(rNormal, false), rough: corridorGrayTex(rRough, false), ao: corridorGrayTex(rAoC, false), baseCanvas: rbc },
     tile: { map: corridorGrayTex(tbc, true), normal: corridorGrayTex(wNormal, false), rough: corridorGrayTex(wRough, false), ao: corridorGrayTex(wAoC, false) },
     putty: { map: corridorGrayTex(pbc, true), normal: corridorGrayTex(pNormal, false), rough: corridorGrayTex(pRough, false), ao: corridorGrayTex(pAoC, false) }
   };
@@ -2228,17 +2319,18 @@ function makeCorridorMat(kind) {
     roughness: 1.0,
     metalness: 0.0,
     color: 0xffffff,
-    envMapIntensity: kind === 'tile' ? 0.55 : kind === 'putty' ? 0.28 : 0.38
+    envMapIntensity: kind === 'tile' ? 0.55 : kind === 'putty' ? 0.28 : 0.42
   });
   if (kind === 'red') {
     /* 红漆假大砖：中等粗糙度 + 细腻砂粒法线，只有画上去的浅分格线 */
-    mat.normalScale = new THREE.Vector2(1.35, 1.35);
-    mat.aoMapIntensity = 0.75;
-    mat.clearcoat = 0.05;
-    mat.clearcoatRoughness = 0.55;
-    mat.specularIntensity = 0.55;
+    /* 砂面红漆假大砖：细腻砂粒弱法线、中等偏低粗糙度、柔和漆面弱反光 */
+    mat.normalScale = new THREE.Vector2(0.65, 0.65);
+    mat.aoMapIntensity = 0.5;
+    mat.clearcoat = 0.07;
+    mat.clearcoatRoughness = 0.42;
+    mat.specularIntensity = 0.5;
     mat.ior = 1.45;
-    corridorWorldUV(mat, 2.4, 1.6);
+    corridorWorldUV(mat, 3.2, 2.0);
   } else if (kind === 'tile') {
     /* 白瓷砖：适度柔和反光，不能镜面 */
     mat.normalScale = new THREE.Vector2(0.55, 0.55);
@@ -3728,7 +3820,8 @@ function makeTeachComplex(infos) {
   const frontMat = teachFacadeMaterial();
   const sideMat = teachSideMaterial();
   const roofMat = roofMaterial(0x5b6660);
-  const brickMat2 = new PhysicalMat({ color: 0xa35541, roughness: 0.93 });
+  /* 【砂面红漆假大砖 · 改动】教学楼红色外墙/砖柱统一使用细砂面红漆假大砖（原为平涂红） */
+  const brickMat2 = MATS.corrRedPaint;
   const towerEmit = new PhysicalMat({
     color: 0x2f4354, roughness: 0.25, metalness: 0.35,
     emissive: 0xffce8c, emissiveIntensity: 0
@@ -3784,7 +3877,7 @@ function makeTeachComplex(infos) {
   };
 
   const M = {
-    ext: new PhysicalMat({ color: 0xa35541, roughness: 0.9 }),
+    ext: MATS.corrRedPaint,
     int: new PhysicalMat({ color: 0xeee8db, roughness: 0.93 }),
     floor: new PhysicalMat({ color: 0xd8d3c6, roughness: 0.58, metalness: 0.03 }),
     ceil: new PhysicalMat({ color: 0xf6f2e9, roughness: 0.95 }),
@@ -5218,7 +5311,7 @@ function makeTrack(cx, cz, L, Wd) {
 
   /* 跑道外围红色地面：覆盖整个田径场地块（跑道与看台之间、弯道外侧、场区四角） */
   const apronMat = new PhysicalMat({
-    map: tex(apronCanvas(), 9, 12), roughness: 0.97, metalness: 0
+    map: tex(apronCanvas(), 9, 12), roughness: 0.97, metalness: 0, __pbrRedSkip: true
   });
   const apron = new THREE.Mesh(new THREE.PlaneGeometry(138, 192), apronMat);
   apron.rotation.x = -Math.PI / 2;
@@ -5231,7 +5324,8 @@ function makeTrack(cx, cz, L, Wd) {
   const stand = new THREE.Group();
   stand.position.set(cx - Wd / 2 - 2, 0, cz);
   const len = 100;   /* 加长看台：左右延伸至约 100 米 */
-  const brickMat = new PhysicalMat({ color: 0x9c4b3b, roughness: 0.95 });
+  /* 【砂面红漆假大砖 · 改动】看台红砖观礼楼红色外墙 */
+  const brickMat = MATS.corrRedPaint;
   const seatMat = new PhysicalMat({ color: 0xb8b1a3, roughness: 0.93 });
   const roofMatS = new PhysicalMat({ color: 0x5d666e, roughness: 0.62, metalness: 0.32 });
   const trussMat = new PhysicalMat({ color: 0x3f464d, roughness: 0.6, metalness: 0.4 });
@@ -6991,11 +7085,12 @@ function makeSky() {
         vec3 col = mix(botColor, midColor, smoothstep(0.34, 0.50, h));
         col = mix(col, topColor, smoothstep(0.50, 0.74, h));
         float s = max(dot(d, normalize(sunDir)), 0.0);
-        col += sunColor * pow(s, 220.0) * sunPower * 4.0;
-        col += sunColor * pow(s, 8.0) * sunPower * 0.30;
-        col += sunColor * pow(s, 2.0) * sunPower * 0.05;
+        /* 【太阳眩光修复 · 改动】太阳光盘更小、光晕柔和自然，避免大面积泛白刺眼 */
+        col += sunColor * pow(s, 460.0) * sunPower * 1.45;
+        col += sunColor * pow(s, 70.0) * sunPower * 0.14;
+        col += sunColor * pow(s, 12.0) * sunPower * 0.022;
         float hz = smoothstep(0.5, 0.35, h);
-        col = mix(col, col * 1.06 + sunColor * 0.05 * sunPower, hz * 0.5);
+        col = mix(col, col * 1.05 + sunColor * 0.022 * sunPower, hz * 0.5);
 
         /* 层积云 */
         if (d.y > 0.005) {
@@ -7164,8 +7259,9 @@ function applyTime(t) {
 
   /* 【PBR 升级 · 改动】泛光强度随昼夜变化：白天轻微高光溢出，夜晚路灯/窗光柔和辉光 */
   if (bloomPass) {
-    bloomPass.strength = 0.24 + night * 0.34;
-    bloomPass.threshold = 1.30 - night * 0.45;
+    /* 【太阳眩光修复 · 改动】白天泛光压低到柔和程度，夜晚仅保留路灯/窗光适度辉光 */
+    bloomPass.strength = 0.12 + night * 0.22;
+    bloomPass.threshold = 1.55 - night * 0.42;
   }
 
   /* 【走廊光影修复 · 改动】记录基准光照/曝光参数，供走廊内逐帧压低曝光与补光 */
@@ -7174,7 +7270,7 @@ function applyTime(t) {
   lightBase.hemiI = hemi.intensity;
   lightBase.ambI = ambient.intensity;
   lightBase.fogD = scene.fog.density;
-  lightBase.bloomS = bloomPass ? bloomPass.strength : 0.24;
+  lightBase.bloomS = bloomPass ? bloomPass.strength : 0.12;
   lightBase.lit = litF;
 
   /* 时间标签 */
