@@ -1379,146 +1379,206 @@ function beamPlaqueCanvas(text, size) {
   return c;
 }
 
-/* 牌坊式红砖校门：大跨门楼 + 绿琉璃瓦坡檐 + 两侧漏窗门房 */
+/* 南校门：参照真实校门的宽幅红砖门楼 + 长柱廊翼墙 + 电动推拉门 */
 function makeGate(gz) {
   const G = new THREE.Group();
   G.position.set(0, 0, gz === undefined ? 312 : gz);
 
-  const H_COL = 10.2;         // 门柱高（到横梁底）
-  const W_OPEN = 16.5;        // 门洞净宽
-  const PIER = 3.6;           // 门柱宽
-  const PZ = 5.0;             // 门柱厚（进深）
-  const BEAM_H = 3.6;         // 横梁高
-  const BEAM_W = W_OPEN + PIER * 2 + 2.4;
+  const H_COL = 13.8;        // 主门柱高
+  const W_OPEN = 22;         // 门洞净宽
+  const PIER = 4.8;          // 主门柱宽
+  const PZ = 6.4;            // 主门柱进深
+  const BEAM_H = 4.5;        // 横梁高
+  const BEAM_W = W_OPEN + PIER * 2 + 3.2;   // 34.0 m
+  const WING_LEN = 42;       // 单侧延展翼墙长度
+  const H_WALL = 6.9;        // 翼墙柱顶高
+  const WING_T = 2.2;        // 翼墙厚度
+  const N_BAYS = 9;
+  const bayW = WING_LEN / N_BAYS;
 
-  /* ---------- 门柱 ---------- */
+  const brick = MATS.gateBrick;
+  const brick2 = new THREE.MeshStandardMaterial({ color: 0x7c3f30, roughness: 0.95 });
+  const stone = MATS.whiteWarm;
+  const white = MATS.white;
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc7ced4, roughness: 0.32, metalness: 0.72 });
+  const steelDk = new THREE.MeshStandardMaterial({ color: 0x59636b, roughness: 0.4, metalness: 0.55 });
+  const glassM = new THREE.MeshStandardMaterial({
+    color: 0x9dc4da, roughness: 0.07, metalness: 0.22,
+    transparent: true, opacity: 0.4, side: THREE.DoubleSide
+  });
+  const roofM = roofMaterial(0x4a5652);
+
+  /* ---------- 主门柱 ---------- */
   [-1, 1].forEach(s => {
     const px = s * (W_OPEN / 2 + PIER / 2);
-    G.add(box(PIER, H_COL, PZ, MATS.gateBrick, px, H_COL / 2, 0));
-    /* 柱面竖向白色线脚 */
-    [-1, 1].forEach(t => {
-      G.add(box(0.4, H_COL - 1.8, PZ + 0.1, MATS.whiteWarm,
-        px + t * (PIER / 2 - 0.55), H_COL / 2, 0));
+    G.add(box(PIER, H_COL, PZ, brick, px, H_COL / 2, 0));
+    G.add(box(PIER + 1.0, 1.5, PZ + 1.0, stone, px, 0.75, 0));
+    G.add(box(PIER + 0.8, 1.05, PZ + 0.8, white, px, H_COL + 0.52, 0));
+    [-1, 1].forEach(zs => {
+      [-1, 1].forEach(sx => {
+        G.add(box(0.72, H_COL - 3.1, 0.16, stone, px + sx * (PIER / 2 - 0.48), H_COL / 2 + 0.25, zs * (PZ / 2 + 0.06)));
+      });
+      G.add(box(PIER + 0.25, 0.34, 0.16, white, px, H_COL - 2.25, zs * (PZ / 2 + 0.06)));
+      G.add(box(PIER + 0.25, 0.34, 0.16, white, px, 1.55, zs * (PZ / 2 + 0.06)));
+      G.add(box(PIER * 0.38, H_COL - 5.4, 0.14, stone, px, H_COL / 2 + 0.5, zs * (PZ / 2 + 0.06)));
     });
-    /* 柱础 / 柱头 */
-    G.add(box(PIER + 0.9, 1.0, PZ + 0.9, MATS.whiteWarm, px, 0.5, 0));
-    G.add(box(PIER + 0.7, 0.8, PZ + 0.7, MATS.white, px, H_COL + 0.4, 0));
   });
 
-  /* ---------- 横梁 ---------- */
+  /* ---------- 横梁与门额 ---------- */
   const beamY = H_COL + BEAM_H / 2;
-  G.add(box(BEAM_W, BEAM_H, PZ + 0.6, MATS.gateBrick, 0, beamY, 0));
-  G.add(box(BEAM_W + 0.7, 0.42, PZ + 1.1, MATS.white, 0, H_COL + BEAM_H + 0.21, 0));
+  G.add(box(BEAM_W, BEAM_H, PZ + 0.7, brick, 0, beamY, 0));
+  G.add(box(BEAM_W + 0.5, 0.38, PZ + 1.05, white, 0, H_COL + 0.19, 0));
+  G.add(box(BEAM_W + 0.7, 0.42, PZ + 1.15, white, 0, H_COL + BEAM_H + 0.21, 0));
 
-  /* ---------- 门额：外校名 / 内校训 ---------- */
   function facePlaque(text, zOff, flip, size) {
     const t = new THREE.CanvasTexture(beamPlaqueCanvas(text, size));
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = maxAniso;
     const m = new THREE.MeshStandardMaterial({
       map: t, roughness: 0.44, metalness: 0.22,
-      emissive: 0x1a0c02, emissiveIntensity: 0.32
+      emissive: 0x1a0c02, emissiveIntensity: 0.3
     });
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(BEAM_W - 3.0, BEAM_H - 0.7), m);
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(BEAM_W - 4.4, BEAM_H - 0.95), m);
     p.position.set(0, beamY, zOff);
     if (flip) p.rotation.y = Math.PI;
     return p;
   }
-  const faceZ = (PZ + 0.6) / 2 + 0.04;
-  G.add(facePlaque('安徽省宿城第一中学', faceZ, false, 126));
+  const faceZ = (PZ + 0.7) / 2 + 0.04;
+  G.add(facePlaque('安徽省宿城第一中学', faceZ, false, 130));
   G.add(facePlaque('勤学笃行　见贤思齐', -faceZ, true, 142));
 
-  /* ---------- 绿琉璃瓦坡檐 ---------- */
-  const eaveY = H_COL + BEAM_H + 0.46;
-  const EAVE_W = BEAM_W + 2.0;
-  const reach = (PZ + 0.6) / 2 + 1.35;    // 半进深 + 出挑
-  const riseH = 2.7;
-
-  const tileMat = new THREE.MeshStandardMaterial({
-    map: tex(glazeTileTexture(), EAVE_W / 2.2, 1.7),
-    roughness: 0.44, metalness: 0.14
+  /* ---------- 门顶钢构玻璃采光廊架 ---------- */
+  const topY = H_COL + BEAM_H + 0.42;
+  const canopyW = BEAM_W - 2.0, canopyD = 4.6, canopyRise = 1.35;
+  [-1, 1].forEach(zs => {
+    G.add(box(canopyW, 0.22, 0.22, steelDk, 0, topY + 0.42, zs * (canopyD / 2 - 0.25)));
   });
-
-  [1, -1].forEach(s => {
-    const ang = Math.atan2(riseH, reach);
-    const slopeLen = Math.hypot(reach, riseH);
-    const p = new THREE.Mesh(
-      new THREE.BoxGeometry(EAVE_W, 0.26, slopeLen + 0.5),
-      tileMat
-    );
-    p.position.set(0, eaveY + riseH / 2, s * reach / 2);
-    p.rotation.x = s * ang;
-    p.castShadow = true;
-    p.receiveShadow = true;
-    G.add(p);
-
-    /* 檐口瓦当板 + 白色椽线 */
-    const drip = new THREE.Mesh(
-      new THREE.BoxGeometry(EAVE_W, 0.52, 0.3),
-      new THREE.MeshStandardMaterial({
-        map: tex(eaveBoardTexture(), EAVE_W / 3.2, 1),
-        roughness: 0.5, metalness: 0.12
-      })
-    );
-    drip.position.set(0, eaveY - 0.16, s * (reach + 0.06));
-    drip.castShadow = true;
-    G.add(drip);
-    const soffit = new THREE.Mesh(new THREE.BoxGeometry(EAVE_W - 0.4, 0.16, 0.45), MATS.white);
-    soffit.position.set(0, eaveY - 0.5, s * (reach - 0.2));
-    G.add(soffit);
+  for (let i = 0; i <= 10; i++) {
+    const bxp = -canopyW / 2 + i * (canopyW / 10);
+    G.add(box(0.14, 0.16, canopyD, steelDk, bxp, topY + 0.42, 0));
+  }
+  [1, -1].forEach(zs => {
+    const reach = canopyD / 2 + 0.25;
+    const ang = Math.atan2(canopyRise, reach);
+    const slopeLen = Math.hypot(reach, canopyRise);
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(canopyW, 0.07, slopeLen), glassM);
+    gl.position.set(0, topY + 0.9 + canopyRise / 2, zs * reach / 2);
+    gl.rotation.x = zs * ang;
+    G.add(gl);
+    [-1, 0, 1].forEach(k => {
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, slopeLen + 0.12), steelDk);
+      fr.position.set(k * (canopyW / 2 - 0.1), topY + 0.9 + canopyRise / 2 + 0.02, zs * reach / 2);
+      fr.rotation.x = zs * ang;
+      G.add(fr);
+    });
   });
+  G.add(box(canopyW + 0.2, 0.2, 0.28, steelDk, 0, topY + 0.9 + canopyRise, 0));
 
-  /* 正脊 + 脊端起翘 */
-  G.add(box(EAVE_W + 0.3, 0.44, 1.0, MATS.glazeDark, 0, eaveY + riseH + 0.06, 0));
-  G.add(box(EAVE_W + 0.3, 0.2, 1.3, MATS.glaze, 0, eaveY + riseH + 0.32, 0));
+  /* ---------- 两侧长延展砖柱廊翼墙 ---------- */
   [-1, 1].forEach(s => {
-    const up = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.3, 2.6), MATS.glazeDark);
-    up.position.set(s * (EAVE_W / 2 - 0.05), eaveY + riseH + 0.36, 0);
-    up.rotation.z = -s * 0.22;
-    up.castShadow = true;
-    G.add(up);
-  });
-
-  /* ---------- 两侧门房：砖墙 + 白色压顶 + 镂空漏窗 ---------- */
-  const H_SIDE = 6.2;
-  const SIDE_LEN = 15;
-  [-1, 1].forEach(s => {
-    const cx = s * (W_OPEN / 2 + PIER + SIDE_LEN / 2 - 0.4);
-    G.add(box(SIDE_LEN, H_SIDE, 1.9, MATS.gateBrick, cx, H_SIDE / 2, 0));
-    G.add(box(SIDE_LEN + 0.7, 0.46, 2.5, MATS.white, cx, H_SIDE + 0.23, 0));
-    G.add(box(SIDE_LEN + 0.3, 0.8, 2.15, MATS.gateBrick, cx, H_SIDE + 0.86, 0));
-    G.add(box(SIDE_LEN + 0.6, 0.28, 2.5, MATS.whiteWarm, cx, H_SIDE + 1.4, 0));
-
-    /* 漏窗：白色竖框 + 深色通透面 */
-    for (let i = 0; i < 5; i++) {
-      const ox = cx + (i - 2) * 2.85;
-      G.add(box(1.55, 3.1, 1.95, MATS.whiteWarm, ox, 3.3, 0));
-      G.add(box(1.35, 2.9, 2.15, MATS.glass, ox, 3.3, 0));
-      for (let k = 0; k < 3; k++) {
-        G.add(box(1.35, 0.1, 2.18, MATS.whiteWarm, ox, 2.4 + k * 0.9, 0));
+    const startX = s * (BEAM_W / 2 - 0.2);
+    const cx = s * (BEAM_W / 2 + WING_LEN / 2 - 0.2);
+    const dir = s;
+    /* 连续石材基座与砖砌檐部 */
+    G.add(box(WING_LEN, 1.15, WING_T + 0.32, stone, cx, 0.575, 0));
+    G.add(box(WING_LEN + 0.3, 1.6, WING_T + 0.34, brick, cx, H_WALL + 0.78, 0));
+    G.add(box(WING_LEN + 0.55, 0.3, WING_T + 0.62, white, cx, H_WALL + 1.62, 0));
+    G.add(box(WING_LEN + 0.4, 0.28, WING_T + 0.5, white, cx, H_WALL - 0.02, 0));
+    /* 重复砖柱 + 退进装饰墙板 */
+    for (let i = 0; i <= N_BAYS; i++) {
+      const px = startX + dir * i * bayW;
+      const isEnd = i === 0 || i === N_BAYS;
+      const pw = isEnd ? 1.5 : 1.1;
+      G.add(box(pw, H_WALL - 1.15, WING_T, brick, px, 1.15 + (H_WALL - 1.15) / 2, 0));
+      G.add(box(pw + 0.3, 0.34, WING_T + 0.18, white, px, H_WALL - 0.22, 0));
+      G.add(box(pw + 0.24, 0.42, WING_T + 0.12, stone, px, 1.35, 0));
+      if (i < N_BAYS) {
+        const bx = px + dir * bayW * 0.5;
+        const panelW = bayW - 1.45;
+        /* 下部石材裙板 */
+        G.add(box(panelW, 1.35, 1.0, stone, bx, 1.83, 0));
+        /* 中部深色退进板 + 白色装饰框 */
+        G.add(box(panelW, 3.1, 0.72, brick2, bx, 3.65, 0));
+        [-1, 1].forEach(zs => {
+          G.add(box(panelW, 0.16, 0.12, white, bx, 2.78, zs * 0.50));
+          G.add(box(panelW, 0.16, 0.12, white, bx, 4.52, zs * 0.50));
+          G.add(box(0.95, 0.95, 0.12, stone, bx, 3.65, zs * 0.50));
+          G.add(box(0.55, 0.55, 0.15, brick, bx, 3.65, zs * 0.52));
+        });
+        /* 上部玻璃格窗 */
+        G.add(box(panelW, 1.05, 0.66, MATS.glass, bx, 5.75, 0));
+        for (let k = -1; k <= 1; k++) {
+          G.add(box(0.09, 1.05, 0.74, white, bx + k * panelW / 4, 5.75, 0));
+        }
       }
     }
+    /* 双坡瓦顶 */
+    const eaveY = H_WALL + 1.86;
+    const reach = WING_T / 2 + 0.95, riseH = 1.15;
+    const ang = Math.atan2(riseH, reach), slopeLen = Math.hypot(reach, riseH);
+    [1, -1].forEach(zs => {
+      const rp = new THREE.Mesh(new THREE.BoxGeometry(WING_LEN + 0.9, 0.22, slopeLen), roofM);
+      rp.position.set(cx, eaveY + riseH / 2, zs * reach / 2);
+      rp.rotation.x = zs * ang;
+      rp.castShadow = true; rp.receiveShadow = true;
+      G.add(rp);
+      G.add(box(WING_LEN + 0.9, 0.26, 0.26, white, cx, eaveY + 0.05, zs * (reach + 0.05)));
+    });
+    G.add(box(WING_LEN + 1.0, 0.24, 0.5, roofM, cx, eaveY + riseH + 0.06, 0));
+    /* 翼墙端柱 */
+    const endX = startX + dir * WING_LEN;
+    G.add(box(1.8, H_WALL + 1.5, WING_T + 0.8, brick, endX, (H_WALL + 1.5) / 2, 0));
+    G.add(box(2.1, 0.45, WING_T + 1.1, white, endX, H_WALL + 1.62, 0));
+    G.add(box(1.5, 0.86, WING_T + 0.5, stone, endX, 0.43, 0));
   });
 
-  /* ---------- 电动伸缩门（分两扇半收拢） ---------- */
-  const gt = new THREE.CanvasTexture(gateCanvas());
-  gt.colorSpace = THREE.SRGBColorSpace;
-  const gateMat = new THREE.MeshStandardMaterial({
-    map: gt, transparent: true, alphaTest: 0.42, side: THREE.DoubleSide,
-    roughness: 0.52, metalness: 0.5, color: 0xb9bfc6
-  });
+  /* ---------- 电动推拉门（双扇不锈钢栅栏门 + 驱动电机 + 地轨） ---------- */
+  const gateZ = 1.5;
+  const leafW = W_OPEN / 2 - 0.35;
+  const gateH = 2.85, gateBot = 0.18;
+  G.add(box(W_OPEN + 1.4, 0.055, 0.22, steelDk, 0, 0.035, gateZ));
+  const amber = new THREE.MeshStandardMaterial({ color: 0xe8c547, roughness: 0.5, metalness: 0.2 });
   [-1, 1].forEach(s => {
-    const leaf = new THREE.Mesh(new THREE.PlaneGeometry(7.6, 6.2), gateMat);
-    leaf.position.set(s * 4.7, 3.25, -2.3);
-    leaf.castShadow = true;
+    const leafCx = s * (leafW / 2 + 0.16);
+    const leaf = new THREE.Group();
+    leaf.position.set(leafCx, 0, gateZ);
+    const midY = gateBot + gateH / 2;
+    leaf.add(box(leafW, 0.13, 0.14, steel, 0, gateBot, 0));
+    leaf.add(box(leafW, 0.13, 0.14, steel, 0, gateBot + gateH, 0));
+    leaf.add(box(leafW, 0.085, 0.11, steel, 0, gateBot + gateH * 0.55, 0));
+    leaf.add(box(0.14, gateH, 0.15, steel, -leafW / 2, midY, 0));
+    leaf.add(box(0.14, gateH, 0.15, steel, leafW / 2, midY, 0));
+    leaf.add(box(0.09, gateH, 0.11, steel, 0, midY, 0));
+    const nBars = 22;
+    for (let i = 1; i < nBars; i++) {
+      const bx = -leafW / 2 + i * (leafW / nBars);
+      if (Math.abs(bx) < 0.1) continue;
+      leaf.add(box(0.055, gateH - 0.18, 0.075, steel, bx, midY, 0));
+    }
+    [-leafW * 0.32, leafW * 0.32].forEach(wx => {
+      leaf.add(box(0.24, 0.16, 0.2, steelDk, wx, 0.1, 0));
+    });
+    leaf.add(box(leafW * 0.86, 0.12, 0.155, amber, 0, gateBot + gateH * 0.74, 0));
     G.add(leaf);
   });
+  /* 两侧驱动电机箱与指示灯 */
+  [-1, 1].forEach(s => {
+    const mx = s * (W_OPEN / 2 + 0.3);
+    G.add(box(1.15, 1.25, 0.95, steelDk, mx, 0.72, gateZ + 0.15));
+    G.add(box(1.25, 0.12, 1.05, steel, mx, 1.4, gateZ + 0.15));
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0x57d08a, emissive: 0x2f9c5c, emissiveIntensity: 1.4, roughness: 0.4 }));
+    led.position.set(mx, 1.56, gateZ + 0.45);
+    G.add(led);
+  });
+  G.add(box(0.34, 1.35, 0.34, steel, W_OPEN / 2 + 1.9, 0.72, gateZ + 1.5));
+  G.add(box(0.42, 0.1, 0.42, steelDk, W_OPEN / 2 + 1.9, 1.43, gateZ + 1.5));
 
   G.userData.info = {
     tag: 'CAMPUS GATE',
     title: '校门 · 南门',
-    desc: '红砖牌坊式校门，中央大跨门洞上覆绿琉璃瓦坡檐。面向街道一额为"安徽省宿城第一中学"，面向校园一额为校训"勤学笃行 见贤思齐"。两侧门房以白色窗框围合镂空漏窗，是校园礼仪轴线的起点。',
-    m1: '62 m', m1l: '门宽', m2: '14.6 m', m2l: '门高'
+    desc: '参照真实校门重建的宽幅红砖门楼：高大门柱与横梁上覆钢构玻璃采光顶，两侧红砖柱廊翼墙大幅延展形成完整校园界面；中央门洞配双扇不锈钢电动推拉门、驱动电机与地轨，正反两面分别嵌“安徽省宿城第一中学”校名与校训。',
+    m1: '118 m', m1l: '门宽', m2: '21 m', m2l: '门高'
   };
   pickables.push(G);
   return G;
@@ -5935,7 +5995,7 @@ function buildCampus() {
             const off = 8.6 * side;
             const px = x + nx * off + rr(-0.5, 0.5);
             const pz = z + nz * off + rr(-0.5, 0.5);
-            if (Math.abs(px) < 48) continue;            // 南门通道留空
+            if (Math.abs(px) < 62) continue;            // 南门门楼与翼墙范围留空
             if (px < -198 || px > 278 || pz > 310.2) continue;
             if (pz > 292.2 && pz < 307.8 && px > -195 && px < 281) continue;
             let sp;
@@ -5957,6 +6017,34 @@ function buildCampus() {
       }
     };
     southCurves.forEach(pts => placeLine(pts, 9.2));
+
+    /* 最外围环校路南段：图中红标区域两侧补齐连续行道树（外侧更高、多品种） */
+    for (let xr = -188; xr <= 276; xr += 8.5) {
+      const xx = xr + rr(-0.9, 0.9);
+      if (Math.abs(xx) < 63) continue;
+      for (let row = 0; row < 2; row++) {
+        const isOuter = row === 1;
+        const pz = (isOuter ? 308.7 : 291.3) + rr(-0.35, 0.35);
+        if (isOuter && (pz < 307.9 || pz > 310.2)) continue;
+        if (!isOuter && pz > 292.2) continue;
+        if (!isOuter && xx > 160 && xx < 252) continue;   // 避开停车场雨棚
+        let near = false;
+        for (let k = 0; k < treeSpots.length; k++) {
+          const o = treeSpots[k];
+          if (!o.south) continue;
+          if (Math.hypot(o.x - xx, o.z - pz) < 5.0) { near = true; break; }
+        }
+        if (near) continue;
+        const sp = isOuter ? [2, 0, 1, 3, 0][gIdx % 5] : [0, 1][gIdx % 2];
+        treeSpots.push({
+          x: xx, z: pz,
+          s: isOuter ? rr(1.48, 1.66) : rr(0.76, 0.88),
+          t: 2, r: true, south: true, species: sp
+        });
+        gIdx++;
+      }
+      gIdx++;
+    }
   }
   buildTrees();
   buildTrashBins();
