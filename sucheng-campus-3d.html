@@ -3604,6 +3604,21 @@ function teachASegs() {
   return segs;
 }
 
+/* B/C/D 楼平面分段（自西向东）：西端 1 办公室 + 6 教室 + 东端楼梯间（宽 4.4m） */
+function teachBCDSegs() {
+  const WT = 0.28, PART_T = 0.2, stairW = 4.4;
+  const inX0 = TC.x - TC.w / 2 + WT, inX1 = TC.x + TC.w / 2 - WT;
+  const gW = (inX1 - inX0 - stairW - 7 * PART_T) / 7;
+  const segs = [];
+  let gu = inX0;
+  for (let k = 0; k < 7; k++) {
+    segs.push({ t: k === 0 ? 'office' : 'room', x0: gu, x1: gu + gW, office: k === 0, stair: false });
+    gu += gW + PART_T;
+  }
+  segs.push({ t: 'stair', x0: gu, x1: inX1, office: false, stair: true });
+  return segs;
+}
+
 /* 立面开间序列：6 间教室 + 1 间办公室（共 7 间） */
 function teachBays() {
   const defs = [
@@ -3841,10 +3856,131 @@ function teachFacadeMaterial() {
   return m;
 }
 
+/* ===== 真实教室细节贴图 / 吊扇几何（纯程序化，手机友好） ===== */
+/* 浅灰水磨石地面贴图 */
+function terrazzoCanvas() {
+  const S = 256;
+  const [c, x] = cv(S, S);
+  x.fillStyle = '#cfd1cc';
+  x.fillRect(0, 0, S, S);
+  for (let i = 0; i < 26; i++) {
+    const px = Math.random() * S, py = Math.random() * S, r = 24 + Math.random() * 60;
+    const g = x.createRadialGradient(px, py, 0, px, py, r);
+    g.addColorStop(0, Math.random() > 0.5 ? 'rgba(232,233,229,0.05)' : 'rgba(150,154,150,0.045)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(px, py, r, 0, 6.2832); x.fill();
+  }
+  for (let i = 0; i < 5200; i++) {
+    const px = Math.random() * S, py = Math.random() * S;
+    const k = Math.random();
+    x.fillStyle = k < 0.4
+      ? 'rgba(120,124,122,' + (0.12 + Math.random() * 0.2) + ')'
+      : k < 0.78
+        ? 'rgba(244,244,240,' + (0.16 + Math.random() * 0.22) + ')'
+        : 'rgba(168,176,178,' + (0.12 + Math.random() * 0.16) + ')';
+    x.fillRect(px, py, 1 + Math.random() * 1.8, 1 + Math.random() * 1.8);
+  }
+  return c;
+}
+/* 绿色黑板贴图：金色木框由几何体表现，板面含分栏与粉笔板书痕迹 */
+function chalkboardCanvas() {
+  const W = 512, H = 128;
+  const [c, x] = cv(W, H);
+  const g = x.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, '#1f4a36');
+  g.addColorStop(0.5, '#24553f');
+  g.addColorStop(1, '#1c4331');
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  /* 板擦擦痕 */
+  for (let i = 0; i < 22; i++) {
+    const px = Math.random() * W, py = Math.random() * H, r = 18 + Math.random() * 44;
+    const gg = x.createRadialGradient(px, py, 0, px, py, r);
+    gg.addColorStop(0, 'rgba(228,238,228,0.045)');
+    gg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = gg; x.beginPath(); x.arc(px, py, r, 0, 6.2832); x.fill();
+  }
+  /* 分栏线 */
+  x.strokeStyle = 'rgba(8,22,16,0.55)';
+  x.lineWidth = 2;
+  [W / 3, W * 2 / 3].forEach(px => { x.beginPath(); x.moveTo(px, 0); x.lineTo(px, H); x.stroke(); });
+  /* 粉笔字迹/公式示意（不可读的板书线条，贴近真实课堂） */
+  const chalk = (a) => 'rgba(232,240,232,' + a + ')';
+  for (let k = 0; k < 3; k++) {
+    const x0 = k * W / 3 + 8, x1 = (k + 1) * W / 3 - 8;
+    x.strokeStyle = chalk(0.72);
+    x.lineWidth = 1.2;
+    for (let r = 0; r < 5; r++) {
+      const y = 16 + r * 21 + (Math.random() - 0.5) * 4;
+      let px = x0 + Math.random() * 8;
+      x.beginPath(); x.moveTo(px, y);
+      const n = 3 + Math.floor(Math.random() * 4);
+      for (let j = 0; j < n; j++) {
+        px += 8 + Math.random() * 22;
+        if (px > x1 - 6) px = x1 - 6;
+        x.lineTo(px, y + (Math.random() - 0.5) * 7);
+        if (Math.random() > 0.65) { px += 4; x.moveTo(px, y + (Math.random() - 0.5) * 5); }
+      }
+      x.stroke();
+    }
+    /* 简笔几何/函数图 */
+    x.strokeStyle = chalk(0.5);
+    x.beginPath(); x.arc(x0 + (x1 - x0) * (0.3 + Math.random() * 0.4), 64, 18 + Math.random() * 8, 0, 6.2832); x.stroke();
+    x.strokeStyle = k === 1 ? 'rgba(246,222,140,0.75)' : chalk(0.62);
+    x.beginPath();
+    const y0 = 84 + Math.random() * 18;
+    x.moveTo(x0 + 10, y0);
+    for (let j = 1; j <= 5; j++) x.lineTo(x0 + 10 + j * (x1 - x0 - 20) / 5, y0 + Math.sin(j * 1.4) * 14);
+    x.stroke();
+  }
+  return c;
+}
+/* 黑板正上方红色励志标语（透明底红字，直接贴在白墙上） */
+function sloganCanvas() {
+  const W = 1024, H = 160;
+  const [c, x] = cv(W, H);
+  x.clearRect(0, 0, W, H);
+  x.fillStyle = '#c9281f';
+  x.font = '700 112px "PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  const chars = ['勤', '学', '启', '智', '砺', '志', '进', '取'];
+  for (let i = 0; i < chars.length; i++) {
+    const gx = i < 4 ? i : i + 0.55;
+    const px = 84 + gx * 108 + (i >= 4 ? 24 : 0);
+    x.fillText(chars[i], px, 86);
+  }
+  return c;
+}
+/* 白色三叶吊扇（吊杆 + 电机罩 + 三片扇叶合并为一个几何体，单次实例化渲染） */
+let _ceilingFanGeo = null;
+function ceilingFanGeo() {
+  if (_ceilingFanGeo) return _ceilingFanGeo;
+  const parts = [];
+  const rod = new THREE.BoxGeometry(0.028, 0.5, 0.028); rod.translate(0, -0.25, 0); parts.push(rod);
+  const hub = new THREE.CylinderGeometry(0.085, 0.10, 0.11, 8); hub.translate(0, -0.52, 0); parts.push(hub);
+  for (let k = 0; k < 3; k++) {
+    const bl = new THREE.BoxGeometry(0.68, 0.02, 0.13);
+    bl.translate(0.40, -0.55, 0);
+    bl.rotateY(k * Math.PI * 2 / 3);
+    parts.push(bl);
+  }
+  const pos = [], nor = [];
+  parts.forEach(gg => {
+    const ng = gg.index ? gg.toNonIndexed() : gg;
+    const pp = ng.attributes.position.array, nn = ng.attributes.normal.array;
+    for (let i = 0; i < pp.length; i++) { pos.push(pp[i]); nor.push(nn[i]); }
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  _ceilingFanGeo = out;
+  return out;
+}
+
 function makeTeachComplex(infos) {
-  /* 恢复五层外廊式教学楼外观；仅首层做成可进入室内：
-     首层沿外廊一侧每开间设门洞（6 间教室 + 1 间办公室），入室即见黑板/讲台/课桌椅；
-     二至五层维持原实心外立面与坡屋顶；墙体碰撞逐段生成，门洞可通行。 */
+  /* 四栋教学楼五层全部开放可进入：每层外廊 + 6 间教室 + 1 间办公室，A 楼另设第二座楼梯；
+     教室按真实 54 人标准布置（9 排 × 6 列蓝色课桌椅、绿色黑板、红色标语、吊装日光灯管与白色吊扇）；
+     室内白色墙面/吊顶光滑干净，外廊为白色吊顶 + 圆形吸顶灯；墙体碰撞逐层分段生成，门洞可通行。 */
   const W = TC.w, D = TC.d, CD = 3.6, CDHall = D - CD;   /* 外廊 3.6 m，室内进深 10.4 m */
   const PH = 0.8, FH = TC.fh, HB = TC.floors * FH;
   const WT = 0.28, PART_T = 0.2;
@@ -3853,9 +3989,6 @@ function makeTeachComplex(infos) {
   const ceilBot = PH + FH - 0.16;   /* 首层吊顶底 */
   const yWallBot = floorTop, yWallTop = PH + FH;
   const corrDx = -6, corrX = TC.x + corrDx;
-  const bays = teachBays();
-  const frontMat = teachFacadeMaterial();
-  const sideMat = teachSideMaterial();
   const roofMat = roofMaterial(0x5b6660);
   /* 【砂面红漆假大砖 · 改动】教学楼红色外墙/砖柱统一使用细砂面红漆假大砖（原为平涂红） */
   const brickMat2 = MATS.corrRedPaint;
@@ -3915,23 +4048,33 @@ function makeTeachComplex(infos) {
 
   const M = {
     ext: MATS.corrRedPaint,
-    int: new PhysicalMat({ color: 0xeee8db, roughness: 0.93 }),
-    floor: new PhysicalMat({ color: 0xd8d3c6, roughness: 0.58, metalness: 0.03 }),
-    ceil: new PhysicalMat({ color: 0xf6f2e9, roughness: 0.95 }),
-    trim: MATS.white,
+    /* 【真实教室优化】室内白色墙面 / 白色吊顶 / 白色走廊吊顶：光滑干净，不再使用带裂纹污渍的粗糙贴图 */
+    int: new PhysicalMat({ color: 0xf4f3ee, roughness: 0.8, metalness: 0, emissive: 0xf2f3f4, emissiveIntensity: 0.05, __pbrNoWeather: true }),
+    floor: new PhysicalMat({ map: tex(terrazzoCanvas(), 1, 1), color: 0xffffff, roughness: 0.52, metalness: 0.02, __pbrNoWeather: true }),
+    ceil: new PhysicalMat({ color: 0xf8f8f4, roughness: 0.9, metalness: 0, emissive: 0xf3f5f7, emissiveIntensity: 0.10, __pbrNoWeather: true }),
+    corrSlab: new PhysicalMat({ color: 0xf7f8f6, roughness: 0.84, metalness: 0, emissive: 0xf2f5f8, emissiveIntensity: 0.22, __pbrNoWeather: true }),
+    trim: new PhysicalMat({ color: 0xf6f5f0, roughness: 0.72, metalness: 0, __pbrNoWeather: true }),
     wood: new PhysicalMat({ color: 0xa97a4b, roughness: 0.62 }),
     woodDark: new PhysicalMat({ color: 0x765634, roughness: 0.7 }),
     metal: new PhysicalMat({ color: 0x7c858d, roughness: 0.45, metalness: 0.4 }),
     step: new PhysicalMat({ color: 0xd4cfc2, roughness: 0.48, metalness: 0.04 }),
     chair: new PhysicalMat({ color: 0x8d6c49, roughness: 0.82 }),
-    deskBlue: new PhysicalMat({ color: 0x2f6fb8, roughness: 0.48 }),
-    chairBlue: new PhysicalMat({ color: 0x3f80c6, roughness: 0.52 }),
-    blueDark: new PhysicalMat({ color: 0x224a78, roughness: 0.5 }),
+    /* 蓝色课桌椅（照教室照片：亮蓝色塑料 + 灰色金属架） */
+    deskBlue: new PhysicalMat({ color: 0x4f93d4, roughness: 0.42, __pbrNoWeather: true }),
+    chairBlue: new PhysicalMat({ color: 0x4f93d4, roughness: 0.45, __pbrNoWeather: true }),
+    blueDark: new PhysicalMat({ color: 0x2c6aa4, roughness: 0.5, __pbrNoWeather: true }),
+    deskFrame: new PhysicalMat({ color: 0x9aa3ab, roughness: 0.42, metalness: 0.45, __pbrNoWeather: true }),
+    podium: new PhysicalMat({ color: 0x9c3d31, roughness: 0.5, __pbrNoWeather: true }),
     officeChair: new PhysicalMat({ color: 0x39414a, roughness: 0.86 }),
     sofa: new PhysicalMat({ color: 0x6c7684, roughness: 0.95 }),
     ceramic: new PhysicalMat({ color: 0xf6f6f1, roughness: 0.28 }),
     stone: new PhysicalMat({ color: 0xdcd4c4, roughness: 0.9 }),
     board: new PhysicalMat({ color: 0x1d3a2c, roughness: 0.82 }),
+    chalkboard: new PhysicalMat({ map: tex(chalkboardCanvas(), 1, 1), roughness: 0.86, metalness: 0, __pbrNoWeather: true }),
+    slogan: new THREE.MeshStandardMaterial({ map: tex(sloganCanvas(), 1, 1), transparent: true, alphaTest: 0.25, roughness: 0.92, metalness: 0, side: THREE.FrontSide }),
+    tubeLight: new PhysicalMat({ color: 0xf6f9ff, emissive: 0xf4f8ff, emissiveIntensity: 2.2, roughness: 0.4 }),
+    roundLight: new PhysicalMat({ color: 0xffffff, emissive: 0xf2f6ff, emissiveIntensity: 2.2, roughness: 0.35 }),
+    fan: new PhysicalMat({ color: 0xf2f4f5, roughness: 0.5, __pbrNoWeather: true }),
     panel: new PhysicalMat({ color: 0xfffaf0, emissive: 0xfff0d0, emissiveIntensity: 1.9, roughness: 0.55 }),
     glass: new PhysicalMat({
       color: 0xa9c6d8, roughness: 0.12, metalness: 0.35,
@@ -4027,55 +4170,138 @@ function makeTeachComplex(infos) {
     addI('officeChair', x + dirX * 0.21, y0 + 0.75, z, 0.07, 0.48, 0.44);
   };
 
-  /* ---------- 四栋楼主体（D/C/B 保持首层室内；A 楼单独按全五层开放方案生成） ---------- */
-  TC.zs.forEach((BZ, idx) => {
-    if (idx === 3) return;
+  /* ---------- 标准教室布置（54 人）：照真实教室照片 ----------
+     绿色大黑板 + 金色框 + 红色励志标语 + 红色讲台；9 排 × 6 列 = 54 套蓝色课桌椅（灰色金属架）；
+     部分桌上放课本；吊装白色日光灯管 2×3 + 白色三叶吊扇 2 台；全部为实例化几何，不增加渲染批次 */
+  const addClassroom = (seg, fTop, zC, ceilBot, xOff) => {
+    const xW = seg.x0;
+    const xo = xOff || 0;   /* 靠山墙内侧衬墙厚 5cm 时的额外偏移 */
+    /* 黑板 + 粉笔槽 */
+    addI('wood', xW + 0.04 + xo, fTop + 1.72, zC, 0.06, 1.72, 6.12);
+    addI('chalkboard', xW + 0.08 + xo, fTop + 1.72, zC, 0.06, 1.42, 5.8);
+    addI('wood', xW + 0.13 + xo, fTop + 0.96, zC, 0.16, 0.07, 5.95);
+    /* 黑板上方红色标语 */
+    addI('slogan', xW + 0.02 + xo, fTop + 3.02, zC, 1, 1, 1);
+    /* 红色讲台 */
+    addI('podium', xW + 1.12, fTop + 0.50, zC, 0.68, 0.96, 1.42);
+    addI('woodDark', xW + 1.12, fTop + 1.00, zC, 0.74, 0.06, 1.48);
+    /* 54 套蓝色课桌椅：9 排（由黑板向后）× 6 列（3 组双人列） */
+    const rowX = [2.05, 2.75, 3.45, 4.15, 4.85, 5.55, 6.25, 6.95, 7.65];
+    const colZ = [-3.18, -2.52, -0.33, 0.33, 2.52, 3.18];
+    for (let r = 0; r < rowX.length; r++) {
+      const dx = xW + rowX[r];
+      for (let c = 0; c < colZ.length; c++) {
+        const dz = zC + colZ[c];
+        /* 蓝色塑料桌面连体书箱 + 灰色金属桌架 */
+        addI('deskBlue', dx, fTop + 0.65, dz, 0.38, 0.25, 0.62);
+        addI('deskFrame', dx + 0.145, fTop + 0.30, dz, 0.05, 0.56, 0.50);
+        /* 蓝色椅子：座面 + 靠背 + 灰色椅架 */
+        addI('chairBlue', dx + 0.30, fTop + 0.44, dz, 0.34, 0.05, 0.42);
+        addI('chairBlue', dx + 0.465, fTop + 0.66, dz, 0.045, 0.36, 0.42);
+        addI('deskFrame', dx + 0.30, fTop + 0.21, dz, 0.30, 0.40, 0.32);
+        /* 部分课桌上摆放课本，贴近真实教室 */
+        if ((r * 6 + c) % 3 !== 1) {
+          const bk = (r + c) % 3 === 0 ? 'trim' : ((r + c) % 3 === 1 ? 'deskBlue' : 'wood');
+          addI(bk, dx - 0.03, fTop + 0.84, dz + (c % 2 ? 0.12 : -0.12), 0.22, 0.09, 0.27);
+        }
+      }
+    }
+    /* 吊装白色日光灯管（2 列 × 3 排）+ 吊杆 */
+    const tubeY = ceilBot - 0.46;
+    [2.35, 4.35, 6.35].forEach(tx => {
+      [-2.15, 2.15].forEach(dz => {
+        addI('tubeLight', xW + tx, tubeY, zC + dz, 1.38, 0.06, 0.16);
+        addI('trim', xW + tx - 0.48, ceilBot - 0.23, zC + dz, 0.024, 0.46, 0.024);
+        addI('trim', xW + tx + 0.48, ceilBot - 0.23, zC + dz, 0.024, 0.46, 0.024);
+      });
+    });
+    /* 白色三叶吊扇 2 台 */
+    addI('fan', xW + 3.15, ceilBot, zC, 1, 1, 1);
+    addI('fan', xW + 6.15, ceilBot, zC, 1, 1, 1);
+  };
+  /* ---------- 办公室布置（与 A 楼原布局一致）+ 中性白灯具 ---------- */
+  const addOffice = (seg, fTop, zC, ceilBot, side, BZ, zBackIn) => {
+    const xW = seg.x0, xE = seg.x1, cX = (xW + xE) / 2;
+    const zBackFace = BZ + zBackIn + side * 0.045;
+    const zFrontInOff = side * (D / 2 - CD - WT);
+    const zof = d => BZ + zFrontInOff - side * d;
+    addI('trim', cX, fTop + 1.72, zBackFace, 3.46, 1.4, 0.06);
+    addI('ceil', cX, fTop + 1.72, zBackFace + side * 0.04, 3.2, 1.16, 0.06);
+    addI('wood', cX, fTop + 1.04, zBackFace + side * 0.14, 3.35, 0.07, 0.16);
+    const zs = zof(7.45);
+    addI('sofa', xW + 0.58, fTop + 0.23, zs, 0.85, 0.42, 2.4);
+    addI('sofa', xW + 0.16, fTop + 0.62, zs, 0.18, 0.68, 2.4);
+    [-1, 1].forEach(sz => addI('sofa', xW + 0.58, fTop + 0.5, zs + sz * 1.13, 0.85, 0.24, 0.2));
+    addI('wood', xW + 1.7, fTop + 0.42, zs, 0.85, 0.07, 1.4);
+    addI('woodDark', xW + 1.7, fTop + 0.2, zs - 0.55, 0.08, 0.4, 0.08);
+    addI('woodDark', xW + 1.7, fTop + 0.2, zs + 0.55, 0.08, 0.4, 0.08);
+    [zof(2.4), zof(5.9)].forEach(zD => {
+      const dxE = xE - 0.55;
+      addI('wood', dxE, fTop + 0.76, zD, 0.85, 0.07, 1.85);
+      addI('woodDark', dxE, fTop + 0.38, zD - 0.86, 0.78, 0.72, 0.06);
+      addI('woodDark', dxE, fTop + 0.38, zD + 0.86, 0.78, 0.72, 0.06);
+      addI('metal', xE - 0.2, fTop + 1.1, zD, 0.06, 0.4, 0.62);
+      addI('board', xE - 0.24, fTop + 1.1, zD, 0.03, 0.34, 0.56);
+      addI('metal', xE - 0.25, fTop + 1.26, zD - 0.55, 0.24, 0.44, 0.2);
+      addOfficeChair(xE - 1.32, zD, -1, fTop);
+    });
+    addI('metal', xW + 0.55, fTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
+    addI('wood', xE - 0.55, fTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
+    /* 办公室吊装日光灯管 2 盏 + 吊扇 1 台 */
+    const tubeY = ceilBot - 0.46;
+    [-1.1, 1.1].forEach(dx => {
+      addI('tubeLight', cX + dx, tubeY, zC, 1.38, 0.06, 0.16);
+      addI('trim', cX + dx - 0.48, ceilBot - 0.23, zC, 0.024, 0.46, 0.024);
+      addI('trim', cX + dx + 0.48, ceilBot - 0.23, zC, 0.024, 0.46, 0.024);
+    });
+    addI('fan', cX, ceilBot, zC, 1, 1, 1);
+  };
+  /* 楼梯间吊装灯管 */
+  const addStairLight = (cX, fTop, ceilBot, zPos) => {
+    addI('tubeLight', cX, ceilBot - 0.46, zPos, 1.1, 0.06, 0.16);
+    addI('trim', cX - 0.34, ceilBot - 0.23, zPos, 0.024, 0.46, 0.024);
+    addI('trim', cX + 0.34, ceilBot - 0.23, zPos, 0.024, 0.46, 0.024);
+  };
+
+  /* ---------- B/C/D 三栋楼：五层全部开放，所有教室可进入（54 人标准教室） ---------- */
+  const segsBCD = teachBCDSegs();
+  const buildTeachBCD = (BZ, idx, side, info) => {
+    const BX = TC.x, wxL = BX - W / 2, wxR = BX + W / 2;
     const g = new THREE.Group();
-    g.position.set(TC.x, 0, BZ);
-    const BX = TC.x;
-    const stairSouth = idx === 0 || idx === 2;
-    const side = stairSouth ? 1 : -1;
-    /* 二至五层房间体量在视觉上为实心盒体，加高层碰撞体避免上层误入 */
-    {
-      const rz0 = side > 0 ? BZ - D / 2 : BZ + (D / 2 - CD);
-      const rz1 = side > 0 ? BZ + (D / 2 - CD) : BZ + D / 2;
-      addColRect(BX - W / 2, BX + W / 2, rz0, rz1, PH + FH, topY + 4);
-    }
+    g.position.set(BX, 0, BZ);
+    const edgeZ = side * (D / 2);
+    const corrZ = side * (D / 2 - CD / 2);
+    const zFrontOut = side * (D / 2 - CD);
+    const zFrontIn = side * (D / 2 - CD - WT);
+    const zBackOut = -side * (D / 2);
+    const zBackIn = -side * (D / 2 - WT);
+    const zWallF = side * (D / 2 - CD - WT / 2);
+    const zWallB = -side * (D / 2 - WT / 2);
+    const hallZ = -side * CD / 2;
+    const zFrontW = BZ + zFrontOut, zFrontIW = BZ + zFrontIn, zBackW = BZ + zBackOut, zBackIW = BZ + zBackIn;
+    const hallW = BZ + hallZ;
+    const zMin = Math.min(zFrontW, zBackW), zMax = Math.max(zFrontW, zBackW);
+    const yF = f => PH + 0.3 + f * FH;
+    const yW1 = f => Math.min(yF(f) + FH, topY);
+    const zof = d => BZ + zFrontIn - side * d;
+    const roomDepth = Math.abs(zFrontIn - zBackIn);
 
-    /* 二至五层主体：沿用原立面贴图，UV 裁取上部 4 层 */
-    const upperH = HB - FH;
-    const upGeo = new THREE.BoxGeometry(W, upperH, CDHall);
-    {
-      const uv = upGeo.attributes.uv;
-      for (let i = 0; i < uv.count; i++) uv.setY(i, 0.2 + uv.getY(i) * 0.8);
-      uv.needsUpdate = true;
-    }
-    const upper = new THREE.Mesh(upGeo, [sideMat, sideMat, roofMat, roofMat, frontMat, frontMat]);
-    upper.position.set(0, PH + FH + upperH / 2, -side * CD / 2);
-    upper.castShadow = true;
-    upper.receiveShadow = true;
-    g.add(upper);
-
-    /* 白色檐口 + 双坡瓦屋面 + 屋脊 */
-    g.add(box(W + 1.2, 0.5, D + 1.2, MATS.white, 0, topY + 0.25, 0));
+    /* 白色檐口 + 双坡瓦屋面 + 屋脊 + 台基 */
+    g.add(box(W + 1.2, 0.5, D + 1.2, M.corrSlab, 0, topY + 0.25, 0));
     const rm = new THREE.Mesh(gableRoofGeo(W + 1.5, D + 1.5, 4.4), roofMat);
     rm.position.y = topY + 0.52;
-    rm.castShadow = true;
-    rm.receiveShadow = true;
+    rm.castShadow = true; rm.receiveShadow = true;
     g.add(rm);
     g.add(box(W + 1.5, 0.28, 0.55, MATS.whiteWarm, 0, topY + 0.52 + 4.4, 0));
-
-    /* 台基 */
     g.add(box(W + 1.8, PH, D + 1.8, MATS.whiteWarm, 0, PH / 2, 0));
 
-    /* 外廊：每层通长，中央 corrDx 处为入口/连廊开口（栏板断开） */
-    const corrZ = side * (D / 2 - CD / 2);
-    const edgeZ = side * (D / 2);
+    /* 外廊五层：白色楼板（底面即白色走廊吊顶）+ 栏板 + 尽端栏杆 + 圆形吸顶灯 */
     for (let f = 0; f < TC.floors; f++) {
       const yf = PH + f * FH;
-      g.add(box(W + 0.3, 0.3, CD, MATS.white, 0, yf + 0.15, corrZ));
-      const railL = (corrDx - 1.9) - (-W / 2);   /* 左段长度 */
-      const railR = (W / 2) - (corrDx + 1.9);    /* 右段长度 */
+      const fTop = yF(f);
+      g.add(box(W + 0.3, 0.3, CD, M.corrSlab, 0, yf + 0.15, corrZ));
+      const railL = (corrDx - 1.9) - (-W / 2);
+      const railR = (W / 2) - (corrDx + 1.9);
       const railLc = -W / 2 + railL / 2;
       const railRc = corrDx + 1.9 + railR / 2;
       [railLc, railRc].forEach((rc, k) => {
@@ -4085,7 +4311,6 @@ function makeTeachComplex(infos) {
         addParapet(g, rl, 0.86, 0.26, rc, yf + 0.30, edgeZ - side * 0.13);
         g.add(box(rl + 0.06, 0.12, 0.32, MATS.coping, rc, yf + 1.22, edgeZ - side * 0.13));
       });
-      /* 外廊东、西尽端栏杆：西端首层中央留 2.4 m 台阶入口 */
       [-1, 1].forEach(es => {
         const ex = es * (W / 2 - 0.13);
         if (f === 0) {
@@ -4100,18 +4325,35 @@ function makeTeachComplex(infos) {
           g.add(box(0.32, 0.12, CD + 0.04, MATS.coping, ex, yf + 1.22, corrZ));
         }
       });
+      /* 走廊圆形吸顶灯（白色，每层一排） */
+      const ceilY = PH + (f + 1) * FH;
+      for (let lx = -W / 2 + 3.3; lx <= W / 2 - 3.2; lx += 4.25) {
+        addI('roundLight', BX + lx, ceilY - 0.045, BZ + corrZ, 1, 1, 1);
+      }
+      /* 尽端栏杆碰撞：首层留 2.4m 出入口，二至五层封到边 */
+      const zcA = BZ + Math.min(edgeZ, side * (D / 2 - CD));
+      const zcB = BZ + Math.max(edgeZ, side * (D / 2 - CD));
+      const cZc = BZ + corrZ;
+      [-1, 1].forEach(sx => {
+        const xa = BX + sx * (W / 2 - 0.13) - 0.16, xb = BX + sx * (W / 2 - 0.13) + 0.16;
+        if (f === 0) {
+          addColRect(xa, xb, zcA, cZc - 1.2, fTop, fTop + FH);
+          addColRect(xa, xb, cZc + 1.2, zcB, fTop, fTop + FH);
+        } else {
+          addColRect(xa, xb, zcA, zcB, fTop, fTop + FH);
+        }
+      });
     }
+
     /* 外廊砖柱 */
-    const pierUs = [...new Set([0, ...bays.map(b => b.u0), ...bays.map(b => b.u1)])];
+    const pierUs = [...new Set([0, ...segsBCD.map(s => s.x0 - wxL), ...segsBCD.map(s => s.x1 - wxL)])];
     pierUs.forEach(u => {
       g.add(box(0.5, HB + 0.15, 0.5, brickMat2, u - W / 2, PH + (HB + 0.15) / 2, edgeZ - side * 0.25));
     });
-
-    /* 外廊东、西两端首层入口台阶：地面 0 → 台基 0.8 → 外廊面 1.1（五级台阶 + 上台一步） */
+    /* 外廊东、西两端首层入口台阶：地面 0 → 台基 0.8 → 外廊面 1.1 */
     {
       const cZ = BZ + side * (D / 2 - CD / 2);
-      const xBaseW = BX - W / 2 - 0.9;             /* 台基西缘 */
-      const xBaseE = BX + W / 2 + 0.9;             /* 台基东缘 */
+      const xBaseW = BX - W / 2 - 0.9, xBaseE = BX + W / 2 + 0.9;
       for (let j = 0; j < 5; j++) {
         const top = 0.8 - j * 0.16;
         addI('stone', xBaseW - 0.17 - j * 0.34, top / 2, cZ, 0.34, top, 2.4);
@@ -4120,291 +4362,277 @@ function makeTeachComplex(infos) {
       addI('stone', BX - W / 2 - 0.15 - 0.19, 0.95, cZ, 0.38, 0.3, 2.4);
       addI('stone', BX + W / 2 + 0.15 + 0.19, 0.95, cZ, 0.38, 0.3, 2.4);
     }
-
-    /* 楼梯间移至楼内东端教室位置；东面山墙对应位置每层设一樘采光窗 */
+    /* 东山墙楼梯采光窗（每层） */
     for (let f = 0; f < TC.floors; f++) {
       const wy = PH + f * FH + FH * 0.6;
       g.add(box(0.12, 2.0, 1.1, MATS.white, W / 2 + 0.07, wy, -side * CD / 2));
       g.add(box(0.14, 1.68, 0.82, towerEmit, W / 2 + 0.11, wy, -side * CD / 2));
     }
 
-    /* 入口：外廊外缘玻璃门 + 白色门套 + 雨棚 + 四级台阶（修正为近楼侧更高） */
-    const doorZ = edgeZ + side * 0.04;
-    g.add(box(3.4, 2.6, 0.18, M.entGlass, corrDx, PH + 1.35, doorZ));
-    /* 玻璃门中梃（白色竖框，两扇门扇） */
-    g.add(box(0.1, 2.6, 0.14, MATS.white, corrDx, PH + 1.35, doorZ + side * 0.02));
-    g.add(box(0.1, 2.6, 0.12, MATS.white, corrDx - 0.85, PH + 1.35, doorZ + side * 0.02));
-    g.add(box(0.1, 2.6, 0.12, MATS.white, corrDx + 0.85, PH + 1.35, doorZ + side * 0.02));
-    [-1, 1].forEach(s => {
-      g.add(box(0.34, 3.1, 0.34, MATS.white, corrDx + s * 1.85, PH + 1.6, doorZ + side * 0.1));
-    });
-    g.add(box(4.1, 0.36, 0.42, MATS.white, corrDx, PH + 3.16, doorZ + side * 0.12));
-    g.add(box(6.6, 0.28, 2.5, MATS.white, corrDx, PH + 3.56, doorZ + side * 0.85));
-    for (let i = 0; i < 4; i++) {
-      g.add(box(6.6, 0.18, 0.55, MATS.whiteWarm, corrDx, 0.09 + (3 - i) * 0.18, edgeZ + side * (0.5 + i * 0.5)));
+    /* 入口：外廊外缘玻璃门 + 白色门套 + 雨棚 + 四级台阶 */
+    {
+      const doorZ = edgeZ + side * 0.04;
+      g.add(box(3.4, 2.6, 0.18, M.entGlass, corrDx, PH + 1.35, doorZ));
+      g.add(box(0.1, 2.6, 0.14, MATS.white, corrDx, PH + 1.35, doorZ + side * 0.02));
+      g.add(box(0.1, 2.6, 0.12, MATS.white, corrDx - 0.85, PH + 1.35, doorZ + side * 0.02));
+      g.add(box(0.1, 2.6, 0.12, MATS.white, corrDx + 0.85, PH + 1.35, doorZ + side * 0.02));
+      [-1, 1].forEach(s => {
+        g.add(box(0.34, 3.1, 0.34, MATS.white, corrDx + s * 1.85, PH + 1.6, doorZ + side * 0.1));
+      });
+      g.add(box(4.1, 0.36, 0.42, MATS.white, corrDx, PH + 3.16, doorZ + side * 0.12));
+      g.add(box(6.6, 0.28, 2.5, MATS.white, corrDx, PH + 3.56, doorZ + side * 0.85));
+      for (let i = 0; i < 4; i++) {
+        g.add(box(6.6, 0.18, 0.55, MATS.whiteWarm, corrDx, 0.09 + (3 - i) * 0.18, edgeZ + side * (0.5 + i * 0.5)));
+      }
     }
 
-    /* ================= 首层室内（地面、吊顶、墙体、隔断） ================= */
-    const zFrontOut = side * (D / 2 - CD);
-    const zFrontIn = side * (D / 2 - CD - WT);
-    const zBackOut = -side * (D / 2);
-    const zBackIn = -side * (D / 2 - WT);
-    const zWallF = side * (D / 2 - CD - WT / 2);
-    const zWallB = -side * (D / 2 - WT / 2);
-    const hallZ = -side * CD / 2;
-    const wx = u => BX - W / 2 + u;
-    const zMin = Math.min(BZ + zFrontOut, BZ + zBackOut);
-    const zMax = Math.max(BZ + zFrontOut, BZ + zBackOut);
+    /* ---------- 五层逐层生成：楼板、吊顶、墙体、门窗、隔墙、楼梯、家具、灯具 ---------- */
+    for (let f = 0; f < TC.floors; f++) {
+      const fTop = yF(f), wBot = fTop, wTop = yW1(f);
+      const ceilC = fTop + FH - 0.38, ceilBot = fTop + FH - 0.46;
+      const floorCY = fTop - 0.15;
 
-    /* 室内地面（与外廊齐平）与吊顶 */
-    addI('floor', BX, PH + 0.15, BZ + hallZ, W, 0.3, CDHall);
-    addI('ceil', BX, PH + FH - 0.08, BZ + hallZ, W - 0.1, 0.16, CDHall - 0.1);
-
-    /* 首层平面：西端 1 间办公室 + 6 间教室 + 东端楼梯间（占一个教室开间位置） */
-    const inX0 = BX - W / 2 + WT, inX1 = BX + W / 2 - WT;
-    const stairW = 4.4;
-    const gRoomW = (inX1 - inX0 - stairW - 7 * PART_T) / 7;
-    const gSegs = [];
-    let gu = inX0;
-    for (let k = 0; k < 7; k++) {
-      gSegs.push({ x0: gu, x1: gu + gRoomW, office: k === 0, stair: false });
-      gu += gRoomW + PART_T;
-    }
-    gSegs.push({ x0: gu, x1: inX1, office: false, stair: true });
-
-    /* 前墙门洞 + 前窗；后墙：教室设后门 + 两樘窗，办公室设两窗，楼梯间单独门窗 */
-    const frontOpens = [], backOpens = [], frontWins = [], backWins = [], doorDefs = [], backDoorDefs = [];
-    gSegs.forEach(seg => {
-      const x0 = seg.x0, x1 = seg.x1;
-      const isOfficeSeg = seg.office, isStair = seg.stair;
-      const dw = isStair ? 1.2 : (isOfficeSeg ? 1.0 : 1.15);
-      const dX0 = x0 + 0.62;
-      const dX1 = dX0 + dw;
-      doorDefs.push({ x0: dX0, x1: dX1, stair: isStair });
-      frontOpens.push({ x0: dX0, x1: dX1, y0: floorTop, y1: floorTop + 2.35 });
-      if (isStair) {
-        const o = { x0: x0 + 2.15, x1: Math.min(x1 - 0.35, x0 + 3.65), y0: floorTop + 1.0, y1: floorTop + 2.9 };
-        frontOpens.push(o); frontWins.push(o);
-        const ob = { x0: (x0 + x1) / 2 - 0.75, x1: (x0 + x1) / 2 + 0.75, y0: floorTop + 1.15, y1: floorTop + 2.95 };
-        backOpens.push(ob); backWins.push(ob);
+      /* 楼板 */
+      if (f === 0) {
+        addI('floor', BX, PH + 0.15, hallW, W, 0.3, CDHall);
       } else {
-        const ww = isOfficeSeg ? 1.55 : 1.8, gap = 0.5;
-        const wStart = x0 + (isOfficeSeg ? 2.65 : 2.75);
-        [[wStart, wStart + ww], [wStart + ww + gap, wStart + 2 * ww + gap]].forEach(pr => {
-          const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.9 };
-          frontOpens.push(o); frontWins.push(o);
+        const zS0 = zFrontW - side * 0.02, zS1 = zBackW + side * 0.02;
+        const zCtr = (zS0 + zS1) / 2, zDep = Math.abs(zS1 - zS0);
+        segsBCD.forEach(seg => {
+          const cx = (seg.x0 + seg.x1) / 2;
+          if (seg.stair) {
+            const z1 = zFrontIW - side * 2.0;
+            addI('floor', cx, floorCY, (zS0 + z1) / 2, seg.x1 - seg.x0 + 0.04, 0.3, Math.abs(z1 - zS0));
+          } else {
+            addI('floor', cx, floorCY, zCtr, seg.x1 - seg.x0 + 0.04, 0.3, zDep);
+          }
         });
-        if (isOfficeSeg) {
-          const bw = 1.6;
-          [[x0 + 0.5, x0 + 0.5 + bw], [x1 - 0.5 - bw, x1 - 0.5]].forEach(pr => {
-            const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.9 };
-            backOpens.push(o); backWins.push(o);
-          });
+      }
+      /* 吊顶 */
+      segsBCD.forEach(seg => {
+        const cx = (seg.x0 + seg.x1) / 2;
+        if (seg.stair) {
+          if (f < TC.floors - 1) {
+            addI('ceil', cx, ceilC, zFrontIW - side * 1.0, seg.x1 - seg.x0 - 0.02, 0.16, 2.0);
+          } else {
+            addI('ceil', cx, ceilC, hallW, seg.x1 - seg.x0 - 0.02, 0.16, roomDepth);
+          }
         } else {
-          /* 教室后门（靠东侧）+ 两樘后窗 */
-          const bdw = 1.1;
-          const bX1 = x1 - 0.45, bX0 = bX1 - bdw;
-          backDoorDefs.push({ x0: bX0, x1: bX1 });
-          backOpens.push({ x0: bX0, x1: bX1, y0: floorTop, y1: floorTop + 2.35 });
-          const bw = 1.75, bgap = 0.55;
-          const av0 = x0 + 0.4, av1 = bX0 - 0.35;
-          const ws = av0 + (av1 - av0 - (2 * bw + bgap)) / 2;
-          [[ws, ws + bw], [ws + bw + bgap, ws + 2 * bw + bgap]].forEach(pr => {
-            const o = { x0: pr[0], x1: pr[1], y0: floorTop + 1.0, y1: floorTop + 2.9 };
-            backOpens.push(o); backWins.push(o);
+          addI('ceil', cx, ceilC, hallW, seg.x1 - seg.x0 - 0.04, 0.16, roomDepth);
+        }
+      });
+
+      /* 门窗表 */
+      const frontOpens = [], backOpens = [], frontWins = [], backWins = [], doorDefs = [], backDoorDefs = [];
+      segsBCD.forEach(seg => {
+        const x0 = seg.x0, x1 = seg.x1;
+        const isOfficeSeg = seg.office, isStair = seg.stair;
+        const dw = isStair ? 1.2 : (isOfficeSeg ? 1.0 : 1.15);
+        const dX0 = x0 + 0.62, dX1 = dX0 + dw;
+        doorDefs.push({ x0: dX0, x1: dX1, stair: isStair });
+        frontOpens.push({ x0: dX0, x1: dX1, y0: fTop, y1: fTop + 2.35 });
+        if (isStair) {
+          const o = { x0: x0 + 2.15, x1: Math.min(x1 - 0.35, x0 + 3.65), y0: fTop + 1.0, y1: fTop + 2.9 };
+          frontOpens.push(o); frontWins.push(o);
+          const ob = { x0: (x0 + x1) / 2 - 0.75, x1: (x0 + x1) / 2 + 0.75, y0: fTop + 1.15, y1: fTop + 2.95 };
+          backOpens.push(ob); backWins.push(ob);
+        } else {
+          const ww = isOfficeSeg ? 1.55 : 1.8, gap = 0.5;
+          const wStart = x0 + (isOfficeSeg ? 2.65 : 2.75);
+          [[wStart, wStart + ww], [wStart + ww + gap, wStart + 2 * ww + gap]].forEach(pr => {
+            const o = { x0: pr[0], x1: pr[1], y0: fTop + 1.0, y1: fTop + 2.9 };
+            frontOpens.push(o); frontWins.push(o);
           });
-        }
-      }
-    });
-
-    /* 外墙（红色砖面 + 内侧白色抹灰衬面） */
-    /* 【走廊材质升级 · 改动】走廊侧墙体：下白瓷砖 / 上红漆假大砖；室内侧仍为白色抹灰内衬 */
-    gridXCorr(BX - W / 2, BX + W / 2, BZ + zWallF, yWallBot, yWallTop, WT, frontOpens, floorTop + 1.16);
-    gridX(BX - W / 2, BX + W / 2, BZ + zFrontIn - side * 0.025, yWallBot, yWallTop, 0.05, frontOpens, 'int');
-    gridX(BX - W / 2, BX + W / 2, BZ + zWallB, yWallBot, yWallTop, WT, backOpens, 'ext');
-    gridX(BX - W / 2, BX + W / 2, BZ + zBackIn + side * 0.025, yWallBot, yWallTop, 0.05, backOpens, 'int');
-    /* 东西侧外墙（无窗） */
-    [-1, 1].forEach(sx => {
-      const xw = BX + sx * (W / 2 - WT / 2);
-      gridZ(xw, zMin, zMax, yWallBot, yWallTop, WT, [], 'ext');
-      const xl = BX + sx * (W / 2 - WT - 0.025);
-      gridZ(xl, zMin, zMax, yWallBot, yWallTop, 0.05, [], 'int');
-    });
-
-    /* 窗框 + 玻璃 */
-    frontWins.forEach(o => addWin(o, BZ + zWallF, WT));
-    backWins.forEach(o => addWin(o, BZ + zWallB, WT));
-
-    /* 门套 + 敞开木门扇 */
-    doorDefs.forEach(dd => {
-      const x0 = dd.x0, x1 = dd.x1;
-      const zm = BZ + zWallF;
-      addI('trim', x0 - 0.08, floorTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
-      addI('trim', x1 + 0.08, floorTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
-      addI('trim', (x0 + x1) / 2, floorTop + 2.44, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
-      addI('wood', x1 - 0.06, floorTop + 1.15, BZ + zFrontIn - side * 0.44, 0.06, 2.28, 0.86);
-    });
-    /* 后门门套 + 敞开木门扇 */
-    backDoorDefs.forEach(dd => {
-      const x0 = dd.x0, x1 = dd.x1;
-      const zm = BZ + zWallB;
-      addI('trim', x0 - 0.08, floorTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
-      addI('trim', x1 + 0.08, floorTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
-      addI('trim', (x0 + x1) / 2, floorTop + 2.44, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
-      addI('wood', x0 + 0.06, floorTop + 1.15, BZ + zBackIn + side * 0.44, 0.06, 2.28, 0.86);
-    });
-    /* 前墙碰撞：整墙除门洞 */
-    {
-      const doorsSorted = doorDefs.slice().sort((a, b) => a.x0 - b.x0);
-      let xCur = BX - W / 2;
-      const zc = BZ + zWallF;
-      doorsSorted.forEach(dd => {
-        if (dd.x0 > xCur + 0.02) addColRect(xCur, dd.x0, zc - WT / 2, zc + WT / 2);
-        xCur = dd.x1;
-      });
-      if (xCur < BX + W / 2 - 0.02) addColRect(xCur, BX + W / 2, zc - WT / 2, zc + WT / 2);
-    }
-    /* 后墙碰撞（教室后门留洞）、东西侧墙碰撞 */
-    {
-      const zcB = BZ + zWallB;
-      const bSorted = backDoorDefs.slice().sort((a, b) => a.x0 - b.x0);
-      let xCur = BX - W / 2;
-      bSorted.forEach(dd => {
-        if (dd.x0 > xCur + 0.02) addColRect(xCur, dd.x0, zcB - WT / 2, zcB + WT / 2);
-        xCur = dd.x1;
-      });
-      if (xCur < BX + W / 2 - 0.02) addColRect(xCur, BX + W / 2, zcB - WT / 2, zcB + WT / 2);
-      [-1, 1].forEach(sx => {
-        const xc = BX + sx * (W / 2 - WT / 2);
-        addColRect(xc - WT / 2, xc + WT / 2, zMin, zMax);
-      });
-    }
-
-    /* 开间隔墙 + 室内家具（含东端楼梯间） */
-    const roomDepth = Math.abs(zFrontIn - zBackIn);   /* ≈ 9.84 m */
-    const zHallC = BZ + hallZ;
-    gSegs.forEach((seg, bi) => {
-      if (bi > 0) {
-        const px = seg.x0 - PART_T / 2;
-        addI('int', px, floorTop + (yWallTop - yWallBot) / 2, zHallC, PART_T, yWallTop - yWallBot, roomDepth);
-        addColRect(px - PART_T / 2, px + PART_T / 2, Math.min(BZ + zFrontIn, BZ + zBackIn), Math.max(BZ + zFrontIn, BZ + zBackIn));
-      }
-      const cX = (seg.x0 + seg.x1) / 2;
-      const isOfficeBay = seg.office;
-      const zBackFace = BZ + zBackIn + side * 0.045;
-      /* 吸顶灯板（普通房间 2 块，楼梯间 1 块） */
-      if (seg.stair) {
-        addI('panel', cX, ceilBot - 0.03, zHallC, 1.3, 0.05, 0.5);
-      } else {
-        addI('panel', cX - 2.0, ceilBot - 0.03, zHallC, 1.3, 0.05, 0.5);
-        addI('panel', cX + 2.0, ceilBot - 0.03, zHallC, 1.3, 0.05, 0.5);
-      }
-
-      if (seg.stair) {
-        /* 东端楼梯间（相当于一个教室位置）：单跑楼梯 + 休息平台，东墙正对山墙采光窗 */
-        const run = 0.32, steps = 11, rise = FH / 2;
-        const zOfD = d => BZ + zFrontIn - side * d;
-        const fw = 2.6;
-        for (let k = 0; k < steps; k++) {
-          const h = rise * (k + 1) / steps;
-          const dC = 1.1 + (k + 0.5) * run;
-          addI('stone', cX, floorTop + h / 2, zOfD(dC), fw, h, run * 1.02);
-        }
-        const dLand = 1.1 + steps * run + 0.75;
-        addI('stone', cX, floorTop + rise / 2, zOfD(dLand), seg.x1 - seg.x0 - 0.36, rise, 1.5);
-        /* 楼梯梯段与平台碰撞（首层不可上楼） */
-        const zA = zOfD(1.05), zB = zOfD(dLand + 0.78);
-        addColRect(seg.x0 + 0.2, seg.x1 - 0.2, Math.min(zA, zB), Math.max(zA, zB));
-        /* 东墙内侧窗套（与山墙采光窗对应） */
-        const wy0 = PH + FH * 0.6;
-        addI('trim', BX + W / 2 - WT - 0.04, wy0, zHallC, 0.1, 2.0, 1.1);
-        addI('glass', BX + W / 2 - WT - 0.09, wy0, zHallC, 0.06, 1.68, 0.82);
-      } else if (!isOfficeBay) {
-        /* 教室：西墙大黑板 + 讲台；蓝色课桌椅面向西侧黑板，前后双门 */
-        const xW = seg.x0;
-        addI('wood', xW + 0.045, floorTop + 1.78, zHallC, 0.06, 1.78, 5.0);
-        addI('board', xW + 0.09, floorTop + 1.78, zHallC, 0.07, 1.5, 4.65);
-        addI('wood', xW + 0.17, floorTop + 1.02, zHallC, 0.18, 0.08, 4.8);
-        addI('wood', xW + 1.15, floorTop + 0.55, zHallC, 0.62, 0.98, 1.34);
-        addI('woodDark', xW + 1.49, floorTop + 0.48, zHallC, 0.04, 0.86, 1.18);
-        const rowX = [2.35, 3.65, 4.95, 6.25, 7.55];
-        const colZ = [-2.78, -0.93, 0.93, 2.78];
-        for (let r = 0; r < rowX.length; r++) {
-          const dx = xW + rowX[r];
-          for (let c = 0; c < colZ.length; c++) {
-            const dz = zHallC + colZ[c];
-            addI('deskBlue', dx, floorTop + 0.76, dz, 0.55, 0.06, 1.12);
-            addI('blueDark', dx, floorTop + 0.42, dz, 0.42, 0.1, 0.94);
-            addI('blueDark', dx, floorTop + 0.36, dz - 0.48, 0.46, 0.72, 0.06);
-            addI('blueDark', dx, floorTop + 0.36, dz + 0.48, 0.46, 0.72, 0.06);
-            addClassChairX(dx + 0.48, dz, 1, floorTop);
+          if (isOfficeSeg) {
+            const bw = 1.6;
+            [[x0 + 0.5, x0 + 0.5 + bw], [x1 - 0.5 - bw, x1 - 0.5]].forEach(pr => {
+              const o = { x0: pr[0], x1: pr[1], y0: fTop + 1.0, y1: fTop + 2.9 };
+              backOpens.push(o); backWins.push(o);
+            });
+          } else {
+            const bdw = 1.1;
+            const bX1 = x1 - 0.45, bX0 = bX1 - bdw;
+            backDoorDefs.push({ x0: bX0, x1: bX1 });
+            backOpens.push({ x0: bX0, x1: bX1, y0: fTop, y1: fTop + 2.35 });
+            const bw = 1.75, bgap = 0.55;
+            const av0 = x0 + 0.4, av1 = bX0 - 0.35;
+            const ws = av0 + (av1 - av0 - (2 * bw + bgap)) / 2;
+            [[ws, ws + bw], [ws + bw + bgap, ws + 2 * bw + bgap]].forEach(pr => {
+              const o = { x0: pr[0], x1: pr[1], y0: fTop + 1.0, y1: fTop + 2.9 };
+              backOpens.push(o); backWins.push(o);
+            });
           }
         }
-      } else {
-        /* 办公室：独立布局——西侧会客沙发+茶几，东侧两组带电脑的教师工位，后墙白板与文件柜/书柜 */
-        const xW = seg.x0, xE = seg.x1;
-        const zof = d => BZ + zFrontIn - side * d;
-        /* 后墙白板 */
-        addI('trim', cX, floorTop + 1.72, zBackFace, 3.46, 1.4, 0.06);
-        addI('ceil', cX, floorTop + 1.72, zBackFace + side * 0.04, 3.2, 1.16, 0.06);
-        addI('wood', cX, floorTop + 1.04, zBackFace + side * 0.14, 3.35, 0.07, 0.16);
-        /* 会客区（西墙靠后）：三人沙发 + 茶几 */
-        const zs = zof(7.45);
-        addI('sofa', xW + 0.58, floorTop + 0.23, zs, 0.85, 0.42, 2.4);
-        addI('sofa', xW + 0.16, floorTop + 0.62, zs, 0.18, 0.68, 2.4);
-        [-1, 1].forEach(sz => addI('sofa', xW + 0.58, floorTop + 0.5, zs + sz * 1.13, 0.85, 0.24, 0.2));
-        /* 茶几 */
-        addI('wood', xW + 1.7, floorTop + 0.42, zs, 0.85, 0.07, 1.4);
-        addI('woodDark', xW + 1.7, floorTop + 0.2, zs - 0.55, 0.08, 0.4, 0.08);
-        addI('woodDark', xW + 1.7, floorTop + 0.2, zs + 0.55, 0.08, 0.4, 0.08);
-        /* 东墙两组教师工位（带显示器、主机、办公椅） */
-        [zof(2.4), zof(5.9)].forEach(zD => {
-          const dxE = xE - 0.55;
-          addI('wood', dxE, floorTop + 0.76, zD, 0.85, 0.07, 1.85);
-          addI('woodDark', dxE, floorTop + 0.38, zD - 0.86, 0.78, 0.72, 0.06);
-          addI('woodDark', dxE, floorTop + 0.38, zD + 0.86, 0.78, 0.72, 0.06);
-          addI('metal', xE - 0.2, floorTop + 1.1, zD, 0.06, 0.4, 0.62);
-          addI('board', xE - 0.24, floorTop + 1.1, zD, 0.03, 0.34, 0.56);
-          addI('metal', xE - 0.25, floorTop + 1.26, zD - 0.55, 0.24, 0.44, 0.2);
-          addOfficeChair(xE - 1.32, zD, -1, floorTop);
+      });
+
+      /* 墙体：走廊侧下白瓷砖/上红漆假大砖；室内白色光滑墙面；后墙与山墙红漆假大砖 */
+      gridXCorr(wxL, wxR, BZ + zWallF, wBot, wTop, WT, frontOpens, fTop + 1.16);
+      gridX(wxL, wxR, BZ + zFrontIn - side * 0.025, wBot, wTop, 0.05, frontOpens, 'int');
+      gridX(wxL, wxR, BZ + zWallB, wBot, wTop, WT, backOpens, 'ext');
+      gridX(wxL, wxR, BZ + zBackIn + side * 0.025, wBot, wTop, 0.05, backOpens, 'int');
+      [-1, 1].forEach(sx => {
+        const xw = BX + sx * (W / 2 - WT / 2);
+        gridZ(xw, zMin, zMax, wBot, wTop, WT, [], 'ext');
+        const xl = BX + sx * (W / 2 - WT - 0.025);
+        gridZ(xl, zMin, zMax, wBot, wTop, 0.05, [], 'int');
+      });
+      frontWins.forEach(o => addWin(o, BZ + zWallF, WT));
+      backWins.forEach(o => addWin(o, BZ + zWallB, WT));
+
+      /* 门套 + 敞开木门扇 */
+      doorDefs.forEach(dd => {
+        const x0 = dd.x0, x1 = dd.x1;
+        const zm = BZ + zWallF;
+        addI('trim', x0 - 0.08, fTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
+        addI('trim', x1 + 0.08, fTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
+        addI('trim', (x0 + x1) / 2, fTop + 2.44, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
+        addI('wood', x1 - 0.06, fTop + 1.15, BZ + zFrontIn - side * 0.44, 0.06, 2.28, 0.86);
+      });
+      backDoorDefs.forEach(dd => {
+        const x0 = dd.x0, x1 = dd.x1;
+        const zm = BZ + zWallB;
+        addI('trim', x0 - 0.08, fTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
+        addI('trim', x1 + 0.08, fTop + 1.2, zm, 0.16, 2.5, WT + 0.08);
+        addI('trim', (x0 + x1) / 2, fTop + 2.44, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
+        addI('wood', x0 + 0.06, fTop + 1.15, BZ + zBackIn + side * 0.44, 0.06, 2.28, 0.86);
+      });
+
+      /* 二至五层教室后门外接小阳台（外挑方向朝建筑背面） */
+      if (f >= 1) {
+        const bOut = -side;
+        segsBCD.forEach(seg => {
+          if (seg.stair || seg.office) return;
+          const bwB = seg.x1 - seg.x0;
+          const cxB = (seg.x0 + seg.x1) / 2;
+          const depthB = 1.5;
+          const zcB = zBackW + bOut * depthB / 2;
+          addI('trim', cxB, fTop - 0.10, zcB, bwB, 0.2, depthB);
+          addI('trim', cxB, fTop + 0.42, zBackW + bOut * (depthB - 0.06), bwB, 0.84, 0.12);
+          addI('stone', cxB, fTop + 0.87, zBackW + bOut * (depthB - 0.06), bwB + 0.04, 0.08, 0.18);
+          addI('trim', seg.x0 + 0.06, fTop + 0.42, zcB, 0.12, 0.84, depthB);
+          addI('trim', seg.x1 - 0.06, fTop + 0.42, zcB, 0.12, 0.84, depthB);
+          const zr0 = zBackW + bOut * (depthB - 0.14), zr1 = zBackW + bOut * (depthB + 0.02);
+          addColRect(seg.x0, seg.x1, Math.min(zr0, zr1), Math.max(zr0, zr1), fTop, fTop + 1.0);
+          const za = zBackW, zb = zBackW + bOut * depthB;
+          addColRect(seg.x0 - 0.02, seg.x0 + 0.14, Math.min(za, zb), Math.max(za, zb), fTop, fTop + 1.0);
+          addColRect(seg.x1 - 0.14, seg.x1 + 0.02, Math.min(za, zb), Math.max(za, zb), fTop, fTop + 1.0);
         });
-        /* 后墙两角文件柜与书柜 */
-        addI('metal', xW + 0.55, floorTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
-        addI('wood', xE - 0.55, floorTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
       }
+
+      /* 墙体碰撞（按层高分区） */
+      {
+        const zc = BZ + zWallF;
+        const ds = doorDefs.slice().sort((a, b) => a.x0 - b.x0);
+        let xc = wxL;
+        ds.forEach(dd => {
+          if (dd.x0 > xc + 0.02) addColRect(xc, dd.x0, zc - WT / 2, zc + WT / 2, wBot, wTop);
+          xc = dd.x1;
+        });
+        if (xc < wxR - 0.02) addColRect(xc, wxR, zc - WT / 2, zc + WT / 2, wBot, wTop);
+      }
+      {
+        const zcB = BZ + zWallB;
+        const bs = backDoorDefs.slice().sort((a, b) => a.x0 - b.x0);
+        let xc = wxL;
+        bs.forEach(dd => {
+          if (dd.x0 > xc + 0.02) addColRect(xc, dd.x0, zcB - WT / 2, zcB + WT / 2, wBot, wTop);
+          xc = dd.x1;
+        });
+        if (xc < wxR - 0.02) addColRect(xc, wxR, zcB - WT / 2, zcB + WT / 2, wBot, wTop);
+        [-1, 1].forEach(sx => {
+          const xc2 = BX + sx * (W / 2 - WT / 2);
+          addColRect(xc2 - WT / 2, xc2 + WT / 2, zMin, zMax, wBot, wTop);
+        });
+      }
+
+      /* 隔墙 + 家具灯具 */
+      segsBCD.forEach((seg, bi) => {
+        if (bi > 0) {
+          const px = seg.x0 - PART_T / 2;
+          addI('int', px, fTop + (wTop - fTop) / 2, hallW, PART_T, wTop - fTop, roomDepth);
+          addColRect(px - PART_T / 2, px + PART_T / 2, Math.min(zFrontIW, zBackIW), Math.max(zFrontIW, zBackIW), wBot, wTop);
+        }
+        const cX = (seg.x0 + seg.x1) / 2;
+        if (seg.stair) {
+          /* 东端楼梯间内部窗套（与东山墙采光窗对应） */
+          const wy0 = fTop + FH * 0.6 - 0.3;
+          addI('trim', BX + W / 2 - WT - 0.04, wy0, hallW, 0.1, 2.0, 1.1);
+          addI('glass', BX + W / 2 - WT - 0.09, wy0, hallW, 0.06, 1.68, 0.82);
+          addStairLight(cX, fTop, ceilBot, zFrontIW - side * 1.0);
+        } else if (!seg.office) {
+          const xOff = Math.abs(seg.x0 - (wxL + WT)) < 0.02 ? 0.05 : 0;
+          addClassroom(seg, fTop, hallW, ceilBot, xOff);
+        } else {
+          addOffice(seg, fTop, hallW, ceilBot, side, BZ, zBackIn);
+        }
+      });
+    }
+
+    /* U 形双跑楼梯：1~5 层贯通（东端单楼梯间） */
+    const stairSegs = segsBCD.filter(s => s.stair);
+    const halfRise = FH / 2;
+    const stairSteps = 11, stairRise = halfRise / stairSteps, stairRun = 3.3;
+    const theta = Math.atan2(halfRise, stairRun);
+    for (let f = 0; f < TC.floors - 1; f++) {
+      const fTop = yF(f);
+      stairSegs.forEach(seg => {
+        const x0 = seg.x0, x1 = seg.x1, cx = (x0 + x1) / 2;
+        const laneW = (x1 - x0) / 2;
+        const xL = x0 + laneW / 2, xR = x1 - laneW / 2;
+        for (let k = 0; k < stairSteps; k++) {
+          const topY = fTop + (k + 1) * stairRise;
+          const zc = zof(2.0 + (k + 0.5) * (stairRun / stairSteps));
+          addI('step', xL, topY - 0.12, zc, laneW - 0.06, 0.24, stairRun / stairSteps + 0.02);
+        }
+        for (let k = 0; k < stairSteps; k++) {
+          const topY = fTop + halfRise + (k + 1) * stairRise;
+          const zc = zof(5.3 - (k + 0.5) * (stairRun / stairSteps));
+          addI('step', xR, topY - 0.12, zc, laneW - 0.06, 0.24, stairRun / stairSteps + 0.02);
+        }
+        addI('step', cx, fTop + halfRise - 0.11, zof((5.3 + roomDepth) / 2), x1 - x0 - 0.02, 0.22, roomDepth - 5.3);
+        const slopeLen = Math.hypot(stairRun, halfRise);
+        [0, 1].forEach(lane => {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.85, slopeLen), M.trim);
+          rail.position.set(cx - BX, fTop + halfRise * (lane ? 1.5 : 0.5) + 0.42, zFrontIn - side * 3.65);
+          rail.rotation.x = lane ? theta : -theta;
+          rail.castShadow = true;
+          g.add(rail);
+        });
+        addColRect(cx - 0.07, cx + 0.07, Math.min(zof(2.0), zof(5.3)), Math.max(zof(2.0), zof(5.3)), fTop, fTop + FH);
+        if (f === 0) {
+          const zUnder = zof(5.3);
+          const underH = halfRise - 0.28;
+          addI('int', cx, fTop + underH / 2, zUnder, x1 - x0 - 0.04, underH, 0.12);
+          addColRect(x0, x1, zUnder - 0.08, zUnder + 0.08, fTop, fTop + underH + 0.02);
+        }
+      });
+    }
+
+    /* 外廊外缘栏板碰撞（入口处断开 3.8m，各层通用） */
+    {
+      const zRail = BZ + edgeZ - side * 0.13;
+      const uL0 = 0, uL1 = corrDx - 1.9 + W / 2;
+      const uR0 = corrDx + 1.9 + W / 2, uR1 = W;
+      addColRect(wxL + uL0, wxL + uL1, zRail - 0.13, zRail + 0.13);
+      addColRect(wxL + uR0, wxL + uR1, zRail - 0.13, zRail + 0.13);
+    }
+
+    /* 楼内两盏中性白主灯（无阴影，照亮整栋五层，不增加灯数量） */
+    [0.28, 0.72].forEach(k => {
+      const pl = new THREE.PointLight(0xf6f8fb, 58, 52, 1.15);
+      pl.position.set(BX, PH + HB * k, BZ + hallZ);
+      scene.add(pl);
     });
 
-    /* 外廊吸顶灯板 */
-    for (let lx = -W / 2 + 5; lx <= W / 2 - 5; lx += 7) {
-      addI('panel', BX + lx, PH + FH - 0.03, BZ + corrZ, 1.5, 0.05, 0.36);
-    }
-    /* 楼内主灯（每栋 1 盏，无阴影，穿透隔墙均匀照亮首层） */
-    const pl = new THREE.PointLight(0xfff0d6, 68, 44, 1.15);
-    pl.position.set(BX, floorTop + 2.55, BZ + hallZ);
-    scene.add(pl);
-
-    /* ================= 首层碰撞：外廊栏杆、楼梯间、连廊口 ================= */
-    {
-      /* 外廊外缘栏板：入口处断开 3.8 m */
-      const zRail = BZ + edgeZ - side * 0.13;
-      const uL0 = 0, uL1 = corrDx - 1.9 + W / 2;   /* 局部 u 0..24.1 */
-      const uR0 = corrDx + 1.9 + W / 2, uR1 = W;
-      addColRect(wx(uL0), wx(uL1), zRail - 0.13, zRail + 0.13);
-      addColRect(wx(uR0), wx(uR1), zRail - 0.13, zRail + 0.13);
-      /* 外廊东、西尽端栏杆 */
-      const zcA = BZ + Math.min(side * (D / 2), side * (D / 2 - CD));
-      const zcB = BZ + Math.max(side * (D / 2), side * (D / 2 - CD));
-      const cZc = BZ + corrZ;
-      addColRect(BX - W / 2 - 0.03, BX - W / 2 + 0.23, zcA, cZc - 1.2);
-      addColRect(BX - W / 2 - 0.03, BX - W / 2 + 0.23, cZc + 1.2, zcB);
-      addColRect(BX + W / 2 - 0.23, BX + W / 2 + 0.03, zcA, cZc - 1.2);
-      addColRect(BX + W / 2 - 0.23, BX + W / 2 + 0.03, cZc + 1.2, zcB);
-    }
-
-    g.userData.info = infos[idx];
+    g.userData.info = info;
     pickables.push(g);
     scene.add(g);
     addBlock(BX, BZ, W, D + 2.4, 4);
+  };
+  TC.zs.forEach((BZ, idx) => {
+    if (idx === 3) return;
+    const side = (idx === 0 || idx === 2) ? 1 : -1;
+    buildTeachBCD(BZ, idx, side, infos[idx]);
   });
 
   /* ---------- 楼间逐层开敞过道 ---------- */
@@ -4419,7 +4647,7 @@ function makeTeachComplex(infos) {
     const zL0 = z0 - 0.3, zL1 = zc - 1.15, zR0 = zc + 1.15, zR1 = z1 + 0.3;
     for (let f = 0; f < TC.floors; f++) {
       const yf = PH + f * FH;
-      corr.add(box(cw, 0.3, len, MATS.white, 0, yf + 0.15, zc));
+      corr.add(box(cw, 0.3, len, M.corrSlab, 0, yf + 0.15, zc));
       [-1, 1].forEach(s => {
         const rx = s * (cw / 2 - 0.13);
         if (s === -1 && f === 0) {
@@ -4534,7 +4762,7 @@ function makeTeachComplex(infos) {
     ];
     rooms.forEach(rm => {
       const zcR = (rm.z0 + rm.z1) / 2;
-      addI('panel', (xT0 + xT1) / 2, wH - 0.12, zcR, 1.3, 0.05, 0.5);
+      addI('tubeLight', (xT0 + xT1) / 2, wH - 0.12, zcR, 1.3, 0.06, 0.16);
       /* 东侧蹲位隔间 2 间 */
       for (let k = 0; k < 2; k++) {
         const zSt = rm.z0 + 0.72 + k * 1.18;
@@ -4624,7 +4852,7 @@ function makeTeachComplex(infos) {
     const roomDepth = Math.abs(zFrontIn - zBackIn);
 
     /* 檐口、双坡瓦屋面、屋脊、台基 */
-    g.add(box(WA + 1.2, 0.5, D + 1.2, MATS.white, 0, topY + 0.25, 0));
+    g.add(box(WA + 1.2, 0.5, D + 1.2, M.corrSlab, 0, topY + 0.25, 0));
     const rm = new THREE.Mesh(gableRoofGeo(WA + 1.5, D + 1.5, 4.4), roofMat);
     rm.position.y = topY + 0.52;
     rm.castShadow = true; rm.receiveShadow = true;
@@ -4632,10 +4860,11 @@ function makeTeachComplex(infos) {
     g.add(box(WA + 1.5, 0.28, 0.55, MATS.whiteWarm, 0, topY + 0.52 + 4.4, 0));
     g.add(box(WA + 1.8, PH, D + 1.8, MATS.whiteWarm, 0, PH / 2, 0));
 
-    /* 外廊（五层通长）+ 栏板 + 尽端栏杆 */
+    /* 外廊（五层通长）白色楼板（底面即白色走廊吊顶）+ 栏板 + 尽端栏杆 + 圆形吸顶灯 */
     for (let f = 0; f < TC.floors; f++) {
       const yf = PH + f * FH;
-      g.add(box(WA + 0.3, 0.3, CD, MATS.white, 0, yf + 0.15, corrZ));
+      const fTop = yF(f);
+      g.add(box(WA + 0.3, 0.3, CD, M.corrSlab, 0, yf + 0.15, corrZ));
       const railL = (bCorrDx - 1.9) - (-WA / 2);
       const railR = (WA / 2) - (bCorrDx + 1.9);
       const railLc = -WA / 2 + railL / 2;
@@ -4659,6 +4888,24 @@ function makeTeachComplex(infos) {
         } else {
           addParapet(g, 0.26, 0.86, CD, ex, yf + 0.30, corrZ);
           g.add(box(0.32, 0.12, CD + 0.04, MATS.coping, ex, yf + 1.22, corrZ));
+        }
+      });
+      /* 走廊圆形吸顶灯（白色，每层一排） */
+      const ceilY = PH + (f + 1) * FH;
+      for (let lx = -WA / 2 + 3.3; lx <= WA / 2 - 3.2; lx += 4.25) {
+        addI('roundLight', BX + lx, ceilY - 0.045, BZ + corrZ, 1, 1, 1);
+      }
+      /* 尽端栏杆碰撞：首层留 2.4m 出入口，二至五层封到边 */
+      const zcA = BZ + Math.min(side * (D / 2), side * (D / 2 - CD));
+      const zcB = BZ + Math.max(side * (D / 2), side * (D / 2 - CD));
+      const cZc = BZ + corrZ;
+      [-1, 1].forEach(sx => {
+        const xa = BX + sx * (WA / 2 - 0.13) - 0.16, xb = BX + sx * (WA / 2 - 0.13) + 0.16;
+        if (f === 0) {
+          addColRect(xa, xb, zcA, cZc - 1.2, fTop, fTop + FH);
+          addColRect(xa, xb, cZc + 1.2, zcB, fTop, fTop + FH);
+        } else {
+          addColRect(xa, xb, zcA, zcB, fTop, fTop + FH);
         }
       });
     }
@@ -4749,7 +4996,7 @@ function makeTeachComplex(infos) {
         const cx = (seg.x0 + seg.x1) / 2;
         if (seg.stair) {
           if (f < TC.floors - 1) {
-            addI('ceil', cx, ceilC, zFrontIW + 1.0, seg.x1 - seg.x0 - 0.02, 0.16, 2.0);
+            addI('ceil', cx, ceilC, zFrontIW - side * 1.0, seg.x1 - seg.x0 - 0.02, 0.16, 2.0);
           } else {
             addI('ceil', cx, ceilC, hallW, seg.x1 - seg.x0 - 0.02, 0.16, roomDepth);
           }
@@ -4893,7 +5140,7 @@ function makeTeachComplex(infos) {
         });
       }
 
-      /* 隔墙、吸顶灯、家具 */
+      /* 隔墙 + 教室/办公室/楼梯间家具灯具（真实 54 人教室） */
       aSegs.forEach((seg, bi) => {
         if (bi > 0) {
           const px = seg.x0 - PART_T / 2;
@@ -4901,13 +5148,6 @@ function makeTeachComplex(infos) {
           addColRect(px - PART_T / 2, px + PART_T / 2, Math.min(zFrontIW, zBackIW), Math.max(zFrontIW, zBackIW), wBot, wTop);
         }
         const cX = (seg.x0 + seg.x1) / 2;
-        const zBackFace = BZ + zBackIn + side * 0.045;
-        if (seg.stair) {
-          addI('panel', cX, ceilBot - 0.03, zFrontIW + 1.0, 1.3, 0.05, 0.5);
-        } else {
-          addI('panel', cX - 2.0, ceilBot - 0.03, hallW, 1.3, 0.05, 0.5);
-          addI('panel', cX + 2.0, ceilBot - 0.03, hallW, 1.3, 0.05, 0.5);
-        }
         if (seg.stair) {
           /* 楼梯间内部窗套（东侧楼梯靠东山墙窗） */
           if (Math.abs(seg.x1 - (wxR - WT)) < 0.4) {
@@ -4915,52 +5155,12 @@ function makeTeachComplex(infos) {
             addI('trim', BX + WA / 2 - WT - 0.04, wy0, hallW, 0.1, 2.0, 1.1);
             addI('glass', BX + WA / 2 - WT - 0.09, wy0, hallW, 0.06, 1.68, 0.82);
           }
+          addStairLight(cX, fTop, ceilBot, zFrontIW - side * 1.0);
         } else if (!seg.office) {
-          /* 教室：西墙大黑板 + 讲台；蓝色课桌椅面向西侧黑板 */
-          const xW = seg.x0;
-          addI('wood', xW + 0.045, fTop + 1.78, hallW, 0.06, 1.78, 5.0);
-          addI('board', xW + 0.09, fTop + 1.78, hallW, 0.07, 1.5, 4.65);
-          addI('wood', xW + 0.17, fTop + 1.02, hallW, 0.18, 0.08, 4.8);
-          addI('wood', xW + 1.15, fTop + 0.55, hallW, 0.62, 0.98, 1.34);
-          addI('woodDark', xW + 1.49, fTop + 0.48, hallW, 0.04, 0.86, 1.18);
-          const rowX = [2.35, 3.65, 4.95, 6.25, 7.55];
-          const colZ = [-2.78, -0.93, 0.93, 2.78];
-          for (let r = 0; r < rowX.length; r++) {
-            const dx = xW + rowX[r];
-            for (let c = 0; c < colZ.length; c++) {
-              const dz = hallW + colZ[c];
-              addI('deskBlue', dx, fTop + 0.76, dz, 0.55, 0.06, 1.12);
-              addI('blueDark', dx, fTop + 0.42, dz, 0.42, 0.1, 0.94);
-              addI('blueDark', dx, fTop + 0.36, dz - 0.48, 0.46, 0.72, 0.06);
-              addI('blueDark', dx, fTop + 0.36, dz + 0.48, 0.46, 0.72, 0.06);
-              addClassChairX(dx + 0.48, dz, 1, fTop);
-            }
-          }
+          const xOff = Math.abs(seg.x0 - (wxL + WT)) < 0.02 ? 0.05 : 0;
+          addClassroom(seg, fTop, hallW, ceilBot, xOff);
         } else {
-          /* 办公室：会客沙发 + 两组带电脑工位 + 后墙白板与文件柜 */
-          const xW = seg.x0, xE = seg.x1;
-          addI('trim', cX, fTop + 1.72, zBackFace, 3.46, 1.4, 0.06);
-          addI('ceil', cX, fTop + 1.72, zBackFace + side * 0.04, 3.2, 1.16, 0.06);
-          addI('wood', cX, fTop + 1.04, zBackFace + side * 0.14, 3.35, 0.07, 0.16);
-          const zs = zof(7.45);
-          addI('sofa', xW + 0.58, fTop + 0.23, zs, 0.85, 0.42, 2.4);
-          addI('sofa', xW + 0.16, fTop + 0.62, zs, 0.18, 0.68, 2.4);
-          [-1, 1].forEach(sz => addI('sofa', xW + 0.58, fTop + 0.5, zs + sz * 1.13, 0.85, 0.24, 0.2));
-          addI('wood', xW + 1.7, fTop + 0.42, zs, 0.85, 0.07, 1.4);
-          addI('woodDark', xW + 1.7, fTop + 0.2, zs - 0.55, 0.08, 0.4, 0.08);
-          addI('woodDark', xW + 1.7, fTop + 0.2, zs + 0.55, 0.08, 0.4, 0.08);
-          [zof(2.4), zof(5.9)].forEach(zD => {
-            const dxE = xE - 0.55;
-            addI('wood', dxE, fTop + 0.76, zD, 0.85, 0.07, 1.85);
-            addI('woodDark', dxE, fTop + 0.38, zD - 0.86, 0.78, 0.72, 0.06);
-            addI('woodDark', dxE, fTop + 0.38, zD + 0.86, 0.78, 0.72, 0.06);
-            addI('metal', xE - 0.2, fTop + 1.1, zD, 0.06, 0.4, 0.62);
-            addI('board', xE - 0.24, fTop + 1.1, zD, 0.03, 0.34, 0.56);
-            addI('metal', xE - 0.25, fTop + 1.26, zD - 0.55, 0.24, 0.44, 0.2);
-            addOfficeChair(xE - 1.32, zD, -1, fTop);
-          });
-          addI('metal', xW + 0.55, fTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
-          addI('wood', xE - 0.55, fTop + 0.98, zBackFace + side * 0.28, 0.55, 1.95, 0.5);
+          addOffice(seg, fTop, hallW, ceilBot, side, BZ, zBackIn);
         }
       });
 
@@ -4972,10 +5172,6 @@ function makeTeachComplex(infos) {
         g.add(pl);
       });
 
-      /* 每层楼内主灯 */
-      const pl = new THREE.PointLight(0xfff0d6, 52, 46, 1.15);
-      pl.position.set(BX, fTop + 2.8, hallW);
-      scene.add(pl);
     }
 
     /* ---------- 两座楼梯间：U 形双跑楼梯，1~5 层贯通 ---------- */
@@ -5024,21 +5220,21 @@ function makeTeachComplex(infos) {
       });
     }
 
-    /* ---------- 首层外廊栏杆碰撞（五层通用） ---------- */
+    /* 外廊外缘栏板碰撞（入口处断开 3.8m，各层通用） */
     {
       const zRail = BZ + edgeZ - side * 0.13;
       const uL0 = 0, uL1 = bCorrDx - 1.9 + WA / 2;
       const uR0 = bCorrDx + 1.9 + WA / 2, uR1 = WA;
       addColRect(wxL + uL0, wxL + uL1, zRail - 0.13, zRail + 0.13);
       addColRect(wxL + uR0, wxL + uR1, zRail - 0.13, zRail + 0.13);
-      const zcA = BZ + Math.min(side * (D / 2), side * (D / 2 - CD));
-      const zcB = BZ + Math.max(side * (D / 2), side * (D / 2 - CD));
-      const cZc = BZ + corrZ;
-      addColRect(BX - WA / 2 - 0.03, BX - WA / 2 + 0.23, zcA, cZc - 1.2);
-      addColRect(BX - WA / 2 - 0.03, BX - WA / 2 + 0.23, cZc + 1.2, zcB);
-      addColRect(BX + WA / 2 - 0.23, BX + WA / 2 + 0.03, zcA, cZc - 1.2);
-      addColRect(BX + WA / 2 - 0.23, BX + WA / 2 + 0.03, cZc + 1.2, zcB);
     }
+
+    /* 楼内两盏中性白主灯（无阴影，照亮整栋五层） */
+    [0.28, 0.72].forEach(k => {
+      const pl = new THREE.PointLight(0xf6f8fb, 58, 52, 1.15);
+      pl.position.set(BX, PH + HB * k, BZ + hallZ);
+      scene.add(pl);
+    });
 
     g.userData.info = infos[3];
     pickables.push(g);
@@ -5048,14 +5244,21 @@ function makeTeachComplex(infos) {
   buildTeachA(TC.zs[3]);
 
   /* ---------- 生成 InstancedMesh（共享几何体 + 共享材质） ---------- */
-  const shadowCfg = { ext: 1, int: 1, floor: 1, ceil: 1, trim: 1, wood: 1, woodDark: 1, step: 1, stone: 1, metal: 1, chair: 1, deskBlue: 1, chairBlue: 1, blueDark: 1, officeChair: 1, sofa: 1, ceramic: 1, board: 0, panel: 0, glass: 0, tile: 1, redpaint: 1, putty: 0 };
+  /* 课桌椅、灯具、吊扇、标语等大批量小物件不再投射阴影（仍接收阴影），大量节省手机端阴影绘制开销 */
+  const shadowCfg = { ext: 1, int: 1, floor: 1, ceil: 1, trim: 1, wood: 1, woodDark: 1, step: 1, stone: 1, metal: 1, chair: 1, deskBlue: 0, chairBlue: 0, blueDark: 0, deskFrame: 0, podium: 0, tubeLight: 0, roundLight: 0, fan: 0, chalkboard: 0, slogan: 0, officeChair: 1, sofa: 1, ceramic: 1, board: 0, panel: 0, glass: 0, tile: 1, redpaint: 1, putty: 0 };
+  /* 自定义几何：圆形吸顶灯 / 吊扇 / 标语贴片（其余仍为共享单位立方体实例） */
+  const CUSTOM_GEO = {
+    roundLight: new THREE.CylinderGeometry(0.26, 0.30, 0.09, 16),
+    fan: ceilingFanGeo(),
+    slogan: (() => { const g = new THREE.PlaneGeometry(4.5, 0.54); g.rotateY(Math.PI / 2); return g; })()
+  };
   const mtx = new THREE.Matrix4();
   const p3 = new THREE.Vector3();
   const s3 = new THREE.Vector3();
   const q0 = new THREE.Quaternion();
   Object.keys(INST).forEach(key => {
     const arr = INST[key];
-    const im = new THREE.InstancedMesh(unitGeo, M[key], arr.length);
+    const im = new THREE.InstancedMesh(CUSTOM_GEO[key] || unitGeo, M[key], arr.length);
     for (let i = 0; i < arr.length; i++) {
       const a = arr[i];
       p3.set(a[0], a[1], a[2]);
@@ -5158,44 +5361,51 @@ function teachGroundAt(x, z, footY) {
       for (let f = 0; f < 5; f++) cand.push(yF(f));
     }
   }
-  /* A 楼：各层室内（教室 / 办公室 / 楼梯间前平台）+ 双楼梯梯跑与休息平台 */
+  /* 四栋楼各层室内（教室 / 办公室 / 楼梯间前平台）、教室后阳台 + 各楼梯梯跑与休息平台 */
   {
-    const BZ = TC.zs[3], side = -1;
-    const wxL2 = TCA.x - TCA.w / 2, wxR2 = TCA.x + TCA.w / 2;
-    const zFrontW = BZ + side * (D / 2 - CD);
-    const zFrontIW = BZ + side * (D / 2 - CD - 0.28);
-    const zBackW = BZ - side * (D / 2);
-    const zMin2 = Math.min(zFrontW, zBackW), zMax2 = Math.max(zFrontW, zBackW);
-    const zLandEnd = zFrontIW + 2.0;
-    const segsA = teachASegs();
-    for (let f = 1; f < 5; f++) {
-      const yf = yF(f);
-      for (let s = 0; s < segsA.length; s++) {
-        const seg = segsA[s];
-        if (x < seg.x0 || x > seg.x1) continue;
-        if (seg.stair) {
-          if (z >= zFrontW && z <= zLandEnd) cand.push(yf);
-        } else if (z >= zMin2 && z <= zMax2) {
-          cand.push(yf);
-        }
-        /* 教室南侧小阳台可行走面 */
-        if (seg.t === 'room' && z > zMax2 && z <= zMax2 + 1.5) cand.push(yf);
-      }
-    }
-    const roomDepthA = zBackW - zFrontIW;    /* 9.84 */
     const halfRise = FH / 2;
-    for (let s = 0; s < segsA.length; s++) {
-      const seg = segsA[s];
-      if (!seg.stair || x < seg.x0 || x > seg.x1) continue;
-      const midX = (seg.x0 + seg.x1) / 2;
-      for (let f = 0; f < 4; f++) {
-        const y0 = yF(f);
-        const d = z - zFrontIW;
-        if (d >= 2.0 && d <= 5.3) {
-          if (x <= midX - 0.05) cand.push(y0 + clamp((d - 2.0) / 3.3, 0, 1) * halfRise);
-          else if (x >= midX + 0.05) cand.push(y0 + halfRise + clamp((5.3 - d) / 3.3, 0, 1) * halfRise);
-        } else if (d > 5.3 && d <= roomDepthA) {
-          cand.push(y0 + halfRise);
+    for (let bi = 0; bi < TC.zs.length; bi++) {
+      const isA = bi === 3;
+      const BZ = TC.zs[bi], side = (bi === 0 || bi === 2) ? 1 : -1;
+      const segs = isA ? teachASegs() : teachBCDSegs();
+      const zFrontW = BZ + side * (D / 2 - CD);
+      const zFrontIW = BZ + side * (D / 2 - CD - 0.28);
+      const zBackW = BZ - side * (D / 2);
+      const zMin2 = Math.min(zFrontW, zBackW), zMax2 = Math.max(zFrontW, zBackW);
+      const zLandEnd = zFrontIW - side * 2.0;
+      const zPlat0 = Math.min(zFrontW, zLandEnd), zPlat1 = Math.max(zFrontW, zLandEnd);
+      for (let f = 1; f < 5; f++) {
+        const yf = yF(f);
+        for (let s = 0; s < segs.length; s++) {
+          const seg = segs[s];
+          if (x < seg.x0 || x > seg.x1) continue;
+          if (seg.stair) {
+            if (z >= zPlat0 && z <= zPlat1) cand.push(yf);
+          } else if (z >= zMin2 && z <= zMax2) {
+            cand.push(yf);
+          }
+          /* 教室后门外小阳台可行走面 */
+          const isRoom = seg.t === 'room' || (!seg.stair && !seg.office);
+          if (isRoom) {
+            const dzOut = (z - zBackW) * (-side);
+            if (dzOut > 0 && dzOut <= 1.5) cand.push(yf);
+          }
+        }
+      }
+      const roomDepthA = Math.abs(zBackW - zFrontIW);    /* ≈10.12（含墙厚） */
+      for (let s = 0; s < segs.length; s++) {
+        const seg = segs[s];
+        if (!seg.stair || x < seg.x0 || x > seg.x1) continue;
+        const midX = (seg.x0 + seg.x1) / 2;
+        for (let f = 0; f < 4; f++) {
+          const y0 = yF(f);
+          const d = (z - zFrontIW) * (-side);
+          if (d >= 2.0 && d <= 5.3) {
+            if (x <= midX - 0.05) cand.push(y0 + clamp((d - 2.0) / 3.3, 0, 1) * halfRise);
+            else if (x >= midX + 0.05) cand.push(y0 + halfRise + clamp((5.3 - d) / 3.3, 0, 1) * halfRise);
+          } else if (d > 5.3 && d <= roomDepthA) {
+            cand.push(y0 + halfRise);
+          }
         }
       }
     }
@@ -8696,15 +8906,15 @@ function buildCampus() {
 
   /* ===== A/B/C/D 教学楼组团（校园中部偏西，逐层连廊串联）===== */
   const teachNames = [
-    { n: '正谊楼（D 楼）', d: '高三年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊沿立面通至最东端并设栏板收口，东端楼梯间设于楼内教室开间位置；每层经楼间开放连廊南接 C 楼。' },
-    { n: '毓秀楼（C 楼）', d: '高二年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊通至东端并设栏板收口，东端楼梯间设于楼内教室开间位置；楼间连廊北接 D 楼、南接 B 楼。' },
-    { n: '群英楼（B 楼）', d: '高一年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊通至东端并设栏板收口，东端楼梯间设于楼内教室开间位置；楼间连廊与 A、C 楼相通。' },
-    { n: '培菁楼（A 楼）', d: '高一年级教学楼，五层外廊式建筑，五层全部开放可进入：每层自东向西为 3 间教室 + 1 间教师办公室（东起第 4 间）+ 3 间教室，共 30 个班级（高一 1~30 班：一层 1~6 班、二层 7~12 班、三层 13~18 班、四层 19~24 班、五层 25~30 班）并逐班悬挂班牌；每间教室设前后双门，二至五层后门外接南向小阳台；除东端楼梯间外，办公室西侧新增一座楼梯间，两座楼梯均贯通 1~5 层；为容纳新楼梯并保证教室开间不变小，楼体向西延长至 74m。教室内配黑板、讲台与蓝色课桌椅；北接 B 楼连廊，东临校门内广场。' }
+    { n: '正谊楼（D 楼）', d: '高三年级教学楼，五层外廊式建筑；五层全部开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），每间教室配 54 套蓝色课桌椅、绿色黑板、红色标语、讲台与吊扇日光灯；外廊沿立面通至最东端并设栏板收口，东端楼梯间贯通 1~5 层；每层经楼间开放连廊南接 C 楼。' },
+    { n: '毓秀楼（C 楼）', d: '高二年级教学楼，五层外廊式建筑；五层全部开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），每间教室配 54 套蓝色课桌椅、绿色黑板、红色标语、讲台与吊扇日光灯；外廊通至东端并设栏板收口，东端楼梯间贯通 1~5 层；楼间连廊北接 D 楼、南接 B 楼。' },
+    { n: '群英楼（B 楼）', d: '高一年级教学楼，五层外廊式建筑；五层全部开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），每间教室配 54 套蓝色课桌椅、绿色黑板、红色标语、讲台与吊扇日光灯；外廊通至东端并设栏板收口，东端楼梯间贯通 1~5 层；楼间连廊与 A、C 楼相通。' },
+    { n: '培菁楼（A 楼）', d: '高一年级教学楼，五层外廊式建筑，五层全部开放可进入：每层自东向西为 3 间教室 + 1 间教师办公室（东起第 4 间）+ 3 间教室，共 30 个班级（高一 1~30 班：一层 1~6 班、二层 7~12 班、三层 13~18 班、四层 19~24 班、五层 25~30 班）并逐班悬挂班牌；每间教室设前后双门，二至五层后门外接南向小阳台；除东端楼梯间外，办公室西侧新增一座楼梯间，两座楼梯均贯通 1~5 层；为容纳新楼梯并保证教室开间不变小，楼体向西延长至 74m。每间教室配 54 套蓝色课桌椅、绿色黑板、红色标语、讲台与吊扇日光灯；北接 B 楼连廊，东临校门内广场。' }
   ];
   makeTeachComplex(teachNames.map((t, i) => ({
     tag: 'TEACHING', title: t.n, desc: t.d,
     m1: i === 3 ? '74 × 14 m' : '66 × 14 m', m1l: '建筑尺寸',
-    m2: i === 3 ? '5 层 · 全楼层开放' : '5 层 · 首层开放', m2l: '规模'
+    m2: '5 层 · 全楼层开放', m2l: '规模'
   })));
 
   /* ===== 求真楼（明德楼北侧，两楼南北对齐，回字形中空，正面朝西）===== */
@@ -9336,7 +9546,7 @@ function build() {
   scene.add(ambient);
 
   /* 【走廊光影修复 · 改动】走廊柔和环境填充光（无阴影，进入走廊时柔和补亮暗部） */
-  corridorFill = new THREE.DirectionalLight(0xf2eee5, 0);
+  corridorFill = new THREE.DirectionalLight(0xf3f6fa, 0);
   corridorFill.position.set(90, 260, 170);
   corridorFill.target.position.set(20, 0, 150);
   scene.add(corridorFill);
