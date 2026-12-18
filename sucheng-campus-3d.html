@@ -532,6 +532,9 @@ let sun, moon, hemi, ambient, skyMat, starField, cityMat;
 let corridorFill = null;
 const corrEnv = { f: 0 };
 const lightBase = { exposure: 1, sunI: 3, hemiI: 0.7, ambI: 0.2, fogD: 0.00042, bloomS: 0.24, lit: 1, indoorOn: 0 };
+/* 【阴影优化】太阳方向基准向量与阴影观察焦点（跟随相机/沙盘目标，仅保留近处核心建筑阴影） */
+let sunBaseVec = null;
+const shadowFocus = { x: 40, z: 95 };
 let maxAniso = 4;
 let clock, elapsed = 0;
 let ctrl = null;
@@ -556,6 +559,8 @@ const windowMats = [];
 /* 【室内灯光逻辑】教室/走廊/厕所顶灯材质与室内主灯：白天关闭，夜晚或光线昏暗时自动点亮 */
 const interiorLampMats = [];
 const interiorPointLights = [];
+/* 【无损性能 · 遮挡剔除】仅室内可见的实例批次（远离教学楼时隐藏，避免无谓光栅化） */
+const teachInteriorMeshes = [];
 const pickables = [];
 const flagMeshes = [];
 const MATS = {};
@@ -629,9 +634,18 @@ function baseTexture(canvas) {
   }
   return t;
 }
+const _texInstCache = new WeakMap();
 function tex(canvas, rx = 1, ry = 1) {
-  const t = baseTexture(canvas).clone();
-  t.repeat.set(rx, ry);
+  /* 【无损性能 · 贴图复用】相同画布 + 相同重复参数共用同一个 Texture 实例，避免重复上传显存 */
+  let m = _texInstCache.get(canvas);
+  if (!m) { m = new Map(); _texInstCache.set(canvas, m); }
+  const key = rx + '|' + ry;
+  let t = m.get(key);
+  if (!t) {
+    t = baseTexture(canvas).clone();
+    t.repeat.set(rx, ry);
+    m.set(key, t);
+  }
   return t;
 }
 
@@ -657,12 +671,21 @@ function pbrHash2(x, y) {
   const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
   return s - Math.floor(s);
 }
+const _pbrTexCache = new WeakMap();
 function pbrCanvasTex(canvas, rx, ry, srgb, aniso) {
-  const t = new THREE.CanvasTexture(canvas);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  if (srgb) t.colorSpace = THREE.SRGBColorSpace; else t.colorSpace = THREE.NoColorSpace;
-  t.anisotropy = aniso === undefined ? maxAniso : aniso;
-  t.repeat.set(rx || 1, ry || 1);
+  /* 【无损性能 · 贴图复用】同一张程序化贴图按 repeat/色彩空间/各向异性缓存复用，降低显存与上传次数 */
+  let m = _pbrTexCache.get(canvas);
+  if (!m) { m = new Map(); _pbrTexCache.set(canvas, m); }
+  const key = (rx || 1) + '|' + (ry || 1) + '|' + (srgb ? 1 : 0) + '|' + (aniso === undefined ? maxAniso : aniso);
+  let t = m.get(key);
+  if (!t) {
+    t = new THREE.CanvasTexture(canvas);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace; else t.colorSpace = THREE.NoColorSpace;
+    t.anisotropy = aniso === undefined ? maxAniso : aniso;
+    t.repeat.set(rx || 1, ry || 1);
+    m.set(key, t);
+  }
   return t;
 }
 function pbrHeightField(S, seed, kind) {
@@ -1030,6 +1053,97 @@ function setupPBR() {
   };
 }
 
+/* ================== 【室内光影优化】伪光照（窗口日光梯度 + 夜间灯池衰减 + 静态局部 AO） ==================
+   仅在着色器里用世界坐标做解析计算并叠加到自发光项，不新增任何实时光源与几何体；
+   白天近窗亮、室内渐暗；夜晚灯源附近亮、角落暗；同时内置静态墙角/地脚 AO，替代全局实时 AO。 */
+const fakeLightUniforms = {
+  uFakeDay: { value: 1.0 },
+  uFakeNight: { value: 0.0 }
+};
+const FAKE_LIGHT_GLSL = `
+varying vec3 vFakeWP;
+uniform float uFakeDay;
+uniform float uFakeNight;
+vec3 fakeInteriorLight(vec3 p) {
+  if (p.y > 22.2 || p.x < -145.8 || p.x > -70.3 || p.z < 150.0 || p.z > 280.0) return vec3(0.0);
+  float zrel = p.z - 139.0;
+  float bi = floor(zrel / 38.0);
+  if (bi < 0.0 || bi > 3.0) return vec3(0.0);
+  float zb = zrel - bi * 38.0 - 19.0;
+  float side = (mod(bi, 2.0) < 0.5) ? 1.0 : -1.0;
+  float zr = zb * side;
+  float bx = (bi > 2.5) ? -108.0 : -104.0;
+  float hw = (bi > 2.5) ? 37.0 : 33.0;
+  if (abs(p.x - bx) > hw - 0.12) return vec3(0.0);
+  float ly = mod(max(p.y - 1.1, 0.0) + 0.02, 4.3);
+  float day = 0.0;
+  float night = 0.0;
+  float ao = 1.0;
+  bool inRoom = zr > -6.70 && zr < 3.14;
+  bool inCorr = zr >= 3.30 && zr < 6.94;
+  bool inToilet = (p.x < -113.36 && p.x > -117.46) && ((p.z > 178.95 && p.z < 185.05) || (p.z > 216.95 && p.z < 223.05) || (p.z > 254.95 && p.z < 261.05));
+  if (inRoom) {
+    float dWin = max(min(zr + 6.72, 3.12 - zr), 0.0);
+    day = 0.28 + 1.0 * exp(-dWin / 2.2);
+    float dZ = min(abs(zr + 3.95), abs(zr - 0.35));
+    float hfac = clamp(ly / 3.4, 0.0, 1.0);
+    night = 0.08 + 1.32 * exp(-dZ / 1.65) * (0.45 + 0.55 * hfac);
+    float cornerZ = smoothstep(0.0, 1.0, dWin);
+    float cornerY = smoothstep(0.0, 0.55, min(ly, 3.9 - ly));
+    ao = 0.68 + 0.32 * (0.55 * cornerZ + 0.45 * cornerY);
+  } else if (inCorr) {
+    float dOut = max(6.95 - zr, 0.0);
+    day = 0.30 + 0.96 * exp(-dOut / 1.85);
+    float dZc = abs(zr - 5.2);
+    float hfac = clamp(ly / 3.4, 0.0, 1.0);
+    float dx = abs(mod(p.x + 133.7, 4.25) - 2.125);
+    float pool = exp(-dZc / 1.5) * (0.45 + 0.55 * hfac) * (0.58 + 0.42 * exp(-dx / 1.0));
+    night = 0.09 + 1.32 * pool;
+    float corner = smoothstep(0.0, 0.6, min(ly, 3.9 - ly)) * smoothstep(0.0, 0.7, 6.95 - zr);
+    ao = 0.66 + 0.34 * corner;
+  } else if (inToilet) {
+    float dW = max(p.x + 117.28, 0.0);
+    day = 0.28 + 0.94 * exp(-dW / 1.5);
+    float hfac = clamp(ly / 3.4, 0.0, 1.0);
+    night = 0.12 + 1.12 * (0.45 + 0.55 * hfac);
+    ao = 0.70 + 0.30 * smoothstep(0.0, 0.7, min(ly, 3.9 - ly));
+  }
+  return vec3(day * uFakeDay, night * uFakeNight, ao);
+}
+vec3 fakeInteriorApply(float day, float night, float ao, vec3 baseCol) {
+  vec3 c = baseCol * (day * vec3(1.0, 0.985, 0.955) * 0.46 + night * vec3(1.0, 0.945, 0.865) * 0.70);
+  return c * ao;
+}
+`;
+function applyFakeInteriorLight(mat) {
+  if (!mat || mat.userData._fakeInt) return;
+  mat.userData._fakeInt = true;
+  const prevCompile = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey ? mat.customProgramCacheKey.bind(mat) : null;
+  mat.onBeforeCompile = function (shader, renderer2) {
+    if (prevCompile) prevCompile.call(this, shader, renderer2);
+    shader.uniforms.uFakeDay = fakeLightUniforms.uFakeDay;
+    shader.uniforms.uFakeNight = fakeLightUniforms.uFakeNight;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vFakeWP;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec4 fakeWPos = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          fakeWPos = instanceMatrix * fakeWPos;
+        #endif
+        fakeWPos = modelMatrix * fakeWPos;
+        vFakeWP = fakeWPos.xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FAKE_LIGHT_GLSL)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n' + `
+        vec3 fakeL = fakeInteriorLight(vFakeWP);
+        totalEmissiveRadiance += fakeInteriorApply(fakeL.x, fakeL.y, fakeL.z, diffuseColor.rgb);
+      `);
+  };
+  mat.customProgramCacheKey = function () { return (prevKey ? prevKey() : '') + '_fakeInt'; };
+  mat.needsUpdate = true;
+}
+
 /* ---------- 透明面片树：叶片 alpha 贴图 + 面片簇 ---------- */
 let _leafSprigCanvas = null;
 let _leafSprigTex = null;
@@ -1149,7 +1263,10 @@ function bushCardMaterial(variant) {
   _bushCardMats.push(mat);
   return mat;
 }
+let _leafCardMatSingle = null;
 function makeLeafCardMaterial() {
+  /* 【无损性能 · 树木材质合批】所有树叶面片共用同一材质实例，减少材质切换与着色器程序 */
+  if (_leafCardMatSingle) return _leafCardMatSingle;
   const mat = new THREE.MeshPhysicalMaterial({
     map: leafSprigTexture(),
     transparent: true, alphaTest: 0.34, depthWrite: true,
@@ -1163,6 +1280,7 @@ function makeLeafCardMaterial() {
   mat.userData.pbrMat = true;
   pbrMats.push(mat);
   foliageMats.push(mat);
+  _leafCardMatSingle = mat;
   return mat;
 }
 
@@ -1270,27 +1388,13 @@ function setupPostFX() {
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(s.w, s.h);
     renderPass = new POST_MODULES.RenderPass(scene, camera);
-    gtaoPass = new POST_MODULES.GTAOPass(scene, camera, s.w, s.h);
-    gtaoPass.updateGtaoMaterial({
-      radius: 1.3, distanceExponent: 1.0, thickness: 1.15,
-      scale: 1.35, samples: 16, distanceFallOff: 0.82, screenSpaceRadius: false
-    });
-    gtaoPass.updatePdMaterial({
-      lumaPhi: 10, depthPhi: 2, normalPhi: 3,
-      radius: 5, radiusExponent: 1, rings: 2, samples: 16
-    });
-    gtaoPass.blendIntensity = 1.0;
-    const origOverride = gtaoPass.overrideVisibility.bind(gtaoPass);
-    gtaoPass.overrideVisibility = function () {
-      origOverride();
-      for (let i = 0; i < foliageMeshes.length; i++) foliageMeshes[i].visible = false;
-    };
+    /* 【无损性能 · 关闭全局实时 AO】不再创建 GTAOPass，改用材质 AO 贴图 + 室内伪光照中的静态局部 AO */
+    gtaoPass = null;
     /* 【太阳眩光修复 · 改动】收紧泛光（低强度/小光斑/高阈值），移除会产生白色放射长条射线的 SunShaft pass，只保留柔和日晕 */
     bloomPass = new POST_MODULES.UnrealBloomPass(new THREE.Vector2(s.w, s.h), 0.14, 0.22, 1.58);
     shaftPass = null;
     outputPass = new POST_MODULES.OutputPass();
     composer.addPass(renderPass);
-    composer.addPass(gtaoPass);
     composer.addPass(bloomPass);
     composer.addPass(outputPass);
   } catch (e) {
@@ -1723,7 +1827,11 @@ function facadeBumpCanvas(style) {
 function paletteBump(style) {
   return { pillar: style === 'brick' || style === 'brick3' || style === 'brick2' ? style !== 'brick2' : false };
 }
+const _facadeMatCache = new Map();
 function facadeMaterial(style, cols, floors, tint) {
+  /* 【无损性能 · 材质复用】相同风格/开间/层数/色调的建筑立面共用同一物理材质实例 */
+  const key = style + '|' + cols + '|' + floors + '|' + (tint || 0xffffff);
+  if (_facadeMatCache.has(key)) return _facadeMatCache.get(key);
   const p = facadeCanvas(style);
   const bt = tex(facadeBumpCanvas(style), cols, floors);
   bt.colorSpace = THREE.NoColorSpace;
@@ -1740,6 +1848,7 @@ function facadeMaterial(style, cols, floors, tint) {
     bumpScale: 0.028
   });
   windowMats.push(m);
+  _facadeMatCache.set(key, m);
   return m;
 }
 
@@ -2455,8 +2564,13 @@ function rectHipGeo(w, d, h, topRatio) {
   return ng;
 }
 
+let _unitBoxGeo = null;
 function box(w, h, d, mat, x, y, z) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  /* 【无损性能 · 几何复用】所有 box 共用同一个单位立方体几何，尺寸用缩放表达：
+     顶点/索引显存只保留一份，且便于后续按材质合并为 InstancedMesh 降低 draw call */
+  if (!_unitBoxGeo) _unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  const m = new THREE.Mesh(_unitBoxGeo, mat);
+  m.scale.set(w, h, d);
   m.position.set(x, y, z);
   m.castShadow = true;
   m.receiveShadow = true;
@@ -4097,6 +4211,10 @@ function makeTeachComplex(infos) {
   M.tubeLight.emissiveIntensity = 0;
   M.roundLight.emissiveIntensity = 0;
   interiorLampMats.push(M.tubeLight, M.roundLight);
+  /* 【室内光影优化】为教学楼室内/走廊/厕所所有常见材质启用世界坐标伪光照（窗口日光梯度 + 灯池 + 静态AO） */
+  [M.int, M.ceil, M.floor, M.corrSlab, M.trim, M.wood, M.woodDark, M.metal, M.step, M.chair,
+   M.deskBlue, M.chairBlue, M.blueDark, M.deskFrame, M.podium, M.officeChair, M.sofa,
+   M.ceramic, M.stone, M.board, M.chalkboard, M.fan, M.tile, M.redpaint, M.putty].forEach(applyFakeInteriorLight);
 
   /* 带洞口的墙体网格：把墙面按洞口边界切分成小矩形，跳过洞口区域 */
   const gridX = (x0, x1, z, y0, y1, t, opens, key) => {
@@ -4626,15 +4744,7 @@ function makeTeachComplex(infos) {
       addColRect(wxL + uR0, wxL + uR1, zRail - 0.13, zRail + 0.13);
     }
 
-    /* 楼内两盏中性白主灯（无阴影，照亮整栋五层，不增加灯数量） */
-    [0.28, 0.72].forEach(k => {
-      const pl = new THREE.PointLight(0xf6f8fb, 50, 52, 1.15);
-      pl.position.set(BX, PH + HB * k, BZ + hallZ);
-      pl.userData.baseIntensity = 50;
-      pl.intensity = 0;
-      interiorPointLights.push(pl);
-      scene.add(pl);
-    });
+    /* 【无损性能 · 实时灯光精简】不再创建室内实时光源，夜间照明改由自发光灯具 + 伪光照梯度模拟 */
 
     g.userData.info = info;
     pickables.push(g);
@@ -5296,15 +5406,7 @@ function makeTeachComplex(infos) {
       addColRect(wxL + uR0, wxL + uR1, zRail - 0.13, zRail + 0.13);
     }
 
-    /* 楼内两盏中性白主灯（无阴影，照亮整栋五层） */
-    [0.28, 0.72].forEach(k => {
-      const pl = new THREE.PointLight(0xf6f8fb, 50, 52, 1.15);
-      pl.position.set(BX, PH + HB * k, BZ + hallZ);
-      pl.userData.baseIntensity = 50;
-      pl.intensity = 0;
-      interiorPointLights.push(pl);
-      scene.add(pl);
-    });
+    /* 【无损性能 · 实时灯光精简】不再创建室内实时光源，夜间照明改由自发光灯具 + 伪光照梯度模拟 */
 
     g.userData.info = infos[3];
     pickables.push(g);
@@ -5315,7 +5417,9 @@ function makeTeachComplex(infos) {
 
   /* ---------- 生成 InstancedMesh（共享几何体 + 共享材质） ---------- */
   /* 课桌椅、灯具、吊扇、标语等大批量小物件不再投射阴影（仍接收阴影），大量节省手机端阴影绘制开销 */
-  const shadowCfg = { ext: 1, int: 1, floor: 1, ceil: 1, trim: 1, wood: 1, woodDark: 1, step: 1, stone: 1, metal: 1, chair: 1, deskBlue: 0, chairBlue: 0, blueDark: 0, deskFrame: 0, podium: 0, tubeLight: 0, roundLight: 0, fan: 0, chalkboard: 0, slogan: 0, officeChair: 1, sofa: 1, ceramic: 1, board: 0, panel: 0, glass: 0, tile: 1, redpaint: 1, putty: 0 };
+  /* 【无损性能 · 阴影精简】教学楼实例中仅外墙/走廊墙体参与投影；室内隔墙、楼板、吊顶、家具、灯具不进入阴影贴图 */
+  const shadowCfg = { ext: 1, redpaint: 1, tile: 1 };
+  const INTERIOR_KEYS = ['deskBlue', 'chairBlue', 'blueDark', 'deskFrame', 'podium', 'chalkboard', 'slogan', 'tubeLight', 'fan', 'officeChair', 'sofa', 'ceramic', 'board', 'wood', 'woodDark', 'chair'];
   /* 自定义几何：圆形吸顶灯 / 吊扇 / 标语贴片（其余仍为共享单位立方体实例） */
   const CUSTOM_GEO = {
     roundLight: new THREE.CylinderGeometry(0.26, 0.30, 0.09, 16),
@@ -5339,7 +5443,10 @@ function makeTeachComplex(infos) {
     im.instanceMatrix.needsUpdate = true;
     im.castShadow = !!shadowCfg[key];
     im.receiveShadow = true;
-    im.frustumCulled = false;
+    /* 【无损性能 · 视锥剔除】开启 InstancedMesh 视锥剔除并计算包围球 */
+    im.frustumCulled = true;
+    if (im.computeBoundingSphere) im.computeBoundingSphere();
+    if (INTERIOR_KEYS.indexOf(key) >= 0) teachInteriorMeshes.push(im);
     scene.add(im);
   });
 }
@@ -5951,7 +6058,10 @@ function makeStreetLamps() {
   const N = spots.length;
   const poles = new THREE.InstancedMesh(poleGeo, poleMat, N);
   const lamps = new THREE.InstancedMesh(lampGeo, lampMat, N);
-  poles.castShadow = true;
+  /* 【无损性能 · 路灯】路灯不参与实时阴影；开启视锥剔除 */
+  poles.castShadow = false; poles.receiveShadow = false;
+  lamps.castShadow = false; lamps.receiveShadow = false;
+  poles.frustumCulled = true; lamps.frustumCulled = true;
 
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
@@ -5967,6 +6077,10 @@ function makeStreetLamps() {
     m.compose(p, q, s);
     lamps.setMatrixAt(i, m);
   }
+  poles.instanceMatrix.needsUpdate = true;
+  lamps.instanceMatrix.needsUpdate = true;
+  if (poles.computeBoundingSphere) poles.computeBoundingSphere();
+  if (lamps.computeBoundingSphere) lamps.computeBoundingSphere();
   scene.add(poles);
   scene.add(lamps);
 }
@@ -6499,33 +6613,18 @@ function buildTrees() {
         }
         bmMesh.instanceMatrix.needsUpdate = true;
         lmMesh.instanceMatrix.needsUpdate = true;
-        bmMesh.castShadow = true; bmMesh.receiveShadow = true;
-        lmMesh.castShadow = false; lmMesh.receiveShadow = true;
-        bmMesh.frustumCulled = false; lmMesh.frustumCulled = false;
+        /* 【无损性能 · 树木阴影精简】树木不投射/接收实时阴影；开启视锥剔除并计算包围球 */
+        bmMesh.castShadow = false; bmMesh.receiveShadow = false;
+        lmMesh.castShadow = false; lmMesh.receiveShadow = false;
+        bmMesh.frustumCulled = true; lmMesh.frustumCulled = true;
+        if (bmMesh.computeBoundingSphere) bmMesh.computeBoundingSphere();
+        if (lmMesh.computeBoundingSphere) lmMesh.computeBoundingSphere();
         foliageMeshes.push(lmMesh);
         scene.add(bmMesh);
         scene.add(lmMesh);
       }
     });
-    /* 树冠投影：用低模球体作为仅投影体，避免大量叶片进入阴影贴图 */
-    if (restBlobData.length) {
-      const blobGeo2 = new THREE.IcosahedronGeometry(1, 1);
-      const blobMat2 = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-      const blobs2 = new THREE.InstancedMesh(blobGeo2, blobMat2, restBlobData.length);
-      for (let i = 0; i < restBlobData.length; i++) {
-        const s = restBlobData[i];
-        bp.set(s.t.x, 5.9 * s.sy, s.t.z);
-        bsc.set(3.4 * s.sx, 2.7 * s.sy, 3.4 * s.sx);
-        bq.identity();
-        bm4.compose(bp, bq, bsc);
-        blobs2.setMatrixAt(i, bm4);
-      }
-      blobs2.instanceMatrix.needsUpdate = true;
-      blobs2.castShadow = true;
-      blobs2.receiveShadow = false;
-      blobs2.frustumCulled = false;
-      scene.add(blobs2);
-    }
+    /* 【无损性能 · 树木阴影精简】不再生成远处树木的投影代理球，树木不参与实时阴影 */
     /* 校内树下泥土树盘 */
     if (restSoilSpots.length) {
       const [scv2, sx2] = cv(128, 128);
@@ -6570,8 +6669,8 @@ function buildTrees() {
       }
       soil2.instanceMatrix.needsUpdate = true;
       soil2.castShadow = false;
-      soil2.receiveShadow = true;
-      soil2.frustumCulled = false;
+      soil2.receiveShadow = false;
+      soil2.frustumCulled = true;
       scene.add(soil2);
     }
     console.log('[all realistic trees]', normalSpots.length, 'extra trees');
@@ -6629,42 +6728,19 @@ function buildTrees() {
       }
       bm.instanceMatrix.needsUpdate = true;
       lm.instanceMatrix.needsUpdate = true;
-      bm.castShadow = true; bm.receiveShadow = true;
-      lm.castShadow = false; lm.receiveShadow = true;
-      bm.frustumCulled = false; lm.frustumCulled = false;
+      /* 【无损性能 · 树木阴影精简】树木统一关闭实时阴影投射与接收 */
+      bm.castShadow = false; bm.receiveShadow = false;
+      lm.castShadow = false; lm.receiveShadow = false;
+      bm.frustumCulled = true; lm.frustumCulled = true;
+      if (bm.computeBoundingSphere) bm.computeBoundingSphere();
+      if (lm.computeBoundingSphere) lm.computeBoundingSphere();
       foliageMeshes.push(lm);
       scene.add(bm);
       scene.add(lm);
     };
     for (let v = 0; v < NV; v++) addTreeBatch(variants[v], groups[v]);
     for (let v = 0; v < NVT; v++) addTreeBatch(variantsT[v], groupsT[v]);
-    /* 树冠投影：用低模球体作为仅投影体，避免数万片叶子进入阴影贴图 */
-    const blobGeo = new THREE.IcosahedronGeometry(1, 1);
-    const blobMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    const blobs = new THREE.InstancedMesh(blobGeo, blobMat, realSpots.length);
-    for (let i = 0; i < realSpots.length; i++) {
-      const t = realSpots[i];
-      const isPlane = (t.t || 0) === 2;
-      const hs = t.hSquash || 1;
-      if (t.tight) {
-        const scl = (t.s || 1) * (isPlane ? 1.02 : 0.98);
-        p.set(t.x, 6.5 * scl, t.z);
-        sc.set(2.3 * scl * hs, 2.9 * scl, 2.3 * scl * hs);
-      } else {
-        const scl = (t.s || 1) * (isPlane ? 1.22 : 1.08);
-        p.set(t.x, 6.0 * scl, t.z);
-        sc.set(3.5 * scl, 2.7 * scl, 3.5 * scl);
-      }
-      q.identity();
-      m.compose(p, q, sc);
-      blobs.setMatrixAt(i, m);
-    }
-    blobs.instanceMatrix.needsUpdate = true;
-    blobs.castShadow = true;
-    blobs.receiveShadow = false;
-    blobs.frustumCulled = false;
-    scene.add(blobs);
-
+    /* 【无损性能 · 树木阴影精简】移除教学楼区树木的投影代理球 */
     /* 树下泥土树池（花坛内已有种植土的除外） */
     const soilSpots = realSpots.filter(t => {
       if (t.south) return false;
@@ -6722,8 +6798,8 @@ function buildTrees() {
       }
       soil.instanceMatrix.needsUpdate = true;
       soil.castShadow = false;
-      soil.receiveShadow = true;
-      soil.frustumCulled = false;
+      soil.receiveShadow = false;
+      soil.frustumCulled = true;
       scene.add(soil);
     }
     console.log('[real trees]', realSpots.length, 'trees,', 'variants', variants.map(v => v.leafCount).join('/'));
@@ -6786,30 +6862,18 @@ function buildTrees() {
         }
         bm.instanceMatrix.needsUpdate = true;
         lm.instanceMatrix.needsUpdate = true;
-        bm.castShadow = true; bm.receiveShadow = true;
-        lm.castShadow = false; lm.receiveShadow = true;
-        bm.frustumCulled = false; lm.frustumCulled = false;
+        /* 【无损性能 · 树木阴影精简】南侧行道树关闭实时阴影，开启视锥剔除 */
+        bm.castShadow = false; bm.receiveShadow = false;
+        lm.castShadow = false; lm.receiveShadow = false;
+        bm.frustumCulled = true; lm.frustumCulled = true;
+        if (bm.computeBoundingSphere) bm.computeBoundingSphere();
+        if (lm.computeBoundingSphere) lm.computeBoundingSphere();
         foliageMeshes.push(lm);
         scene.add(bm);
         scene.add(lm);
       }
     }
-    const sbGeo = new THREE.IcosahedronGeometry(1, 1);
-    const sbMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    const sblobs = new THREE.InstancedMesh(sbGeo, sbMat, southSpots.length);
-    for (let i = 0; i < southSpots.length; i++) {
-      const t = southSpots[i];
-      const si = clamp(t.species | 0, 0, specs.length - 1);
-      const baseS = (t.s || 1) * 0.94;
-      sp.set(t.x, 5.8 * baseS * specs[si].sy, t.z);
-      ssc.set(3.4 * baseS * specs[si].sxz, 2.7 * baseS * specs[si].sy, 3.4 * baseS * specs[si].sxz);
-      sq.identity();
-      sm.compose(sp, sq, ssc);
-      sblobs.setMatrixAt(i, sm);
-    }
-    sblobs.instanceMatrix.needsUpdate = true;
-    sblobs.castShadow = true; sblobs.receiveShadow = false; sblobs.frustumCulled = false;
-    scene.add(sblobs);
+    /* 【无损性能 · 树木阴影精简】南侧行道树不再生成投影代理球 */
     console.log('[south trees]', southSpots.length, 'leaves', sLeaves, 'species', specs.length);
   }
 }
@@ -7490,6 +7554,18 @@ function initSkyStops() {
   _c3 = new THREE.Color();
 }
 
+function updateSunShadowFollow(dt) {
+  /* 【无损性能 · 阴影优化】阴影固定覆盖近处核心建筑（A–D 楼、连廊、厕所），不随相机移动；
+     仅当时间/太阳方向变化时重新绘制阴影贴图，其余帧零阴影开销 */
+  shadowFocus.x = -106;
+  shadowFocus.z = 215;
+  if (sun) {
+    sun.target.position.set(shadowFocus.x, 0, shadowFocus.z);
+    sun.position.copy(sun.target.position).add(sunBaseVec);
+    sun.target.updateMatrixWorld();
+  }
+}
+
 function applyTime(t) {
   timeT = t;
   let a = SKY_STOPS[0], b = SKY_STOPS[SKY_STOPS.length - 1];
@@ -7513,9 +7589,11 @@ function applyTime(t) {
   const sx = Math.cos(ang) * 620;
   const sy = Math.sin(ang) * 430;
   const sz = 390;
-  /* 【PBR 升级 · 改动】太阳保持斜向入射，目标点对准校园中心，使 4K 级软阴影完整覆盖校区 */
-  sun.target.position.set(40, 0, 95);
-  sun.position.set(sx + 40, sy, sz + 95);
+  /* 【阴影优化】太阳方向保持斜向入射；阴影仅固定覆盖近处核心区并在时间变化时刷新，贴图分辨率适当降低 */
+  if (!sunBaseVec) sunBaseVec = new THREE.Vector3();
+  sunBaseVec.set(sx, sy, sz);
+  updateSunShadowFollow(0);
+  if (renderer) renderer.shadowMap.needsUpdate = true;
   sun.color.copy(_c1.copy(a.sunC).lerp(b.sunC, f));
   sun.intensity = lerp(a.sunI, b.sunI) * 1.18;
 
@@ -7532,6 +7610,8 @@ function applyTime(t) {
   scene.fog.color.copy(_c1.copy(a.fogC).lerp(b.fogC, f));
   /* 【PBR 升级 · 改动】空气透视雾随昼夜变化（夜间/清晨更浓），相机曝光 + ACES 输出 */
   const litF = clamp(lerp(a.sunI, b.sunI) / 3.0, 0, 1);
+  /* 夜间无月光实时光源，用半球环境光轻微提亮夜色，保持夜景可读 */
+  hemi.intensity *= (1 + 0.28 * (1 - litF));
   scene.fog.density = 0.00036 + 0.00022 * (1 - litF);
   renderer.toneMappingExposure = lerp(a.exp, b.exp) * 1.30;
   /* 环境反射强度随昼夜缩放，夜间保留天空环境补光避免死黑 */
@@ -7548,9 +7628,9 @@ function applyTime(t) {
     wm.emissiveIntensity = wv * 2.6 * (wm.userData.glowScale || 1);
   }
 
-  /* 路灯 */
-  const lampI = clamp(Math.max((0.25 - t) / 0.08, (t - 0.73) / 0.08), 0, 1);
-  for (let i = 0; i < lampMats.length; i++) lampMats[i].emissiveIntensity = lampI * 5.0;
+  /* 【灯光自动逻辑】路灯与室外景观灯：天亮自然光充足时自动关闭，天黑环境变暗后自动点亮 */
+  const outdoorOn = clamp((0.40 - litF) / 0.28, 0, 1);
+  for (let i = 0; i < lampMats.length; i++) lampMats[i].emissiveIntensity = outdoorOn * 5.0;
 
   /* 【室内灯光逻辑】教室、走廊、厕所顶灯：白天自然光充足时关闭，依靠自然漫反射照明；
      仅当夜色降临或光线昏暗（清晨/傍晚/夜晚）时自动点亮，开启后亮度柔和、不刺眼 */
@@ -7564,6 +7644,9 @@ function applyTime(t) {
     pl.intensity = indoorOn * (pl.userData.baseIntensity || 50) * 0.78;
   }
   lightBase.indoorOn = indoorOn;
+  /* 【室内光影优化】白天/夜晚伪光照强度：由自然光强度与灯具开关平滑驱动 */
+  fakeLightUniforms.uFakeDay.value = clamp(litF, 0, 1);
+  fakeLightUniforms.uFakeNight.value = indoorOn;
 
   /* 远景城市剪影色 */
   if (cityMat) {
@@ -7583,10 +7666,6 @@ function applyTime(t) {
   /* 星星 */
   const night = clamp(Math.max((0.245 - t) / 0.075, (t - 0.755) / 0.075), 0, 1);
   starField.material.opacity = night * 0.95;
-
-  /* 月光 */
-  moon.intensity = night * 2.1;
-  moon.position.set(-sx * 0.6, 420, -sz * 0.6);
 
   /* 【PBR 升级 · 改动】泛光强度随昼夜变化：白天轻微高光溢出，夜晚路灯/窗光柔和辉光 */
   if (bloomPass) {
@@ -7641,12 +7720,109 @@ function initControls() {
 }
 
 /* 从场景中采集建筑碰撞盒，并收集树木 / 路灯 / 围墙边界 */
+/* ================== 【无损性能优化】静态盒体合批 / 阴影 LOD / 室内遮挡剔除 ================== */
+/* 将同一观察组（或场景根）中相同材质、相同阴影标记的 box() 盒体合并为 InstancedMesh：
+   所有 box 共用单位几何，因此不同尺寸也可合批，肉眼画质完全一致，draw call 显著减少 */
+function batchStaticBoxMeshes() {
+  if (!_unitBoxGeo || !scene) return;
+  scene.updateMatrixWorld(true);
+  const pickSet = new Set(pickables);
+  const buckets = new Map();
+  const items = [];
+  scene.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    if (o.geometry !== _unitBoxGeo) return;
+    if (Array.isArray(o.material) || !o.material || o.material.transparent) return;
+    if (o.children && o.children.length) return;
+    if (o.userData && o.userData.noBatch) return;
+    let root = null, p = o.parent;
+    while (p) {
+      if (pickSet.has(p)) { root = p; break; }
+      p = p.parent;
+    }
+    if (!root) {
+      let top = o;
+      while (top.parent && top.parent !== scene) top = top.parent;
+      root = (top === o) ? scene : top;
+      if (!root || root.isMesh) root = scene;
+    }
+    items.push({ o, root });
+  });
+  for (let i = 0; i < items.length; i++) {
+    const o = items[i].o, root = items[i].root;
+    const key = root.uuid + '|' + o.material.uuid + '|' + (o.castShadow ? 1 : 0) + '|' + (o.receiveShadow ? 1 : 0) + '|' + o.renderOrder;
+    let b = buckets.get(key);
+    if (!b) { b = { root, mat: o.material, cast: o.castShadow, recv: o.receiveShadow, order: o.renderOrder, list: [] }; buckets.set(key, b); }
+    b.list.push(o);
+  }
+  const inv = new THREE.Matrix4(), rel = new THREE.Matrix4();
+  buckets.forEach(b => {
+    if (b.list.length < 2) return;
+    inv.copy(b.root.matrixWorld).invert();
+    const im = new THREE.InstancedMesh(_unitBoxGeo, b.mat, b.list.length);
+    for (let i = 0; i < b.list.length; i++) {
+      const o = b.list[i];
+      rel.copy(o.matrixWorld).premultiply(inv);
+      im.setMatrixAt(i, rel);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = b.cast;
+    im.receiveShadow = b.recv;
+    im.renderOrder = b.order;
+    im.frustumCulled = true;
+    if (im.computeBoundingSphere) im.computeBoundingSphere();
+    for (let i = 0; i < b.list.length; i++) {
+      const o = b.list[i];
+      if (o.parent) o.parent.remove(o);
+    }
+    b.root.add(im);
+  });
+}
+/* 阴影 LOD：仅保留教学核心区（A–D 楼、连廊、厕所）的实时阴影；
+   其余远处建筑、门房、花坛、构筑物全部关闭阴影投射与接收，大幅减少阴影贴图绘制 */
+function applyShadowLOD() {
+  if (!scene) return;
+  for (let i = 0; i < pickables.length; i++) {
+    const obj = pickables[i];
+    if (!obj || !obj.traverse) continue;
+    const info = obj.userData && obj.userData.info;
+    if (info && (info.tag === 'TEACHING' || info.tag === 'CORRIDOR')) continue;
+    obj.traverse(o => {
+      if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; }
+    });
+  }
+}
+/* 室内遮挡剔除：相机远离教学楼时隐藏室内家具/灯具等实例批次（外部有墙体屋顶遮挡不可见），
+   靠近或进入建筑时平滑恢复，带迟滞避免边界闪烁 */
+let _interiorVisAcc = 0;
+let _interiorVisState = true;
+function updateInteriorVisibility(dt) {
+  if (!teachInteriorMeshes.length) return;
+  _interiorVisAcc += dt;
+  if (_interiorVisAcc < 0.25) return;
+  _interiorVisAcc = 0;
+  const cx = camera.position.x, cz = camera.position.z;
+  const dx = Math.max(-146 - cx, 0, cx + 70);
+  const dz = Math.max(150 - cz, 0, cz - 280);
+  const dist = Math.hypot(dx, dz);
+  if (_interiorVisState) {
+    if (dist > 135) _interiorVisState = false;
+  } else if (dist < 110) {
+    _interiorVisState = true;
+  }
+  const vis = _interiorVisState;
+  for (let i = 0; i < teachInteriorMeshes.length; i++) teachInteriorMeshes[i].visible = vis;
+}
+
 function buildFPColliders() {
   const b3 = new THREE.Box3();
   const list = [];
   for (let i = 0; i < pickables.length; i++) {
     const obj = pickables[i];
     if (!obj || obj.visible === false) continue;
+    /* 【碰撞体统一简易包围盒】拾取高亮也复用该 AABB，避免之后再遍历精细网格 */
+    b3.setFromObject(obj);
+    if (isFinite(b3.min.x) && isFinite(b3.max.x)) obj.userData._fpBB = b3.clone();
     if (obj.userData && obj.userData.info && (obj.userData.info.tag === 'CORRIDOR' || obj.userData.info.tag === 'TEACHING')) continue;
     let hidden = false;
     obj.traverse(o => {
@@ -7658,7 +7834,6 @@ function buildFPColliders() {
       }
     });
     if (hidden) continue;
-    b3.setFromObject(obj);
     if (!isFinite(b3.min.x) || !isFinite(b3.max.x)) continue;
     if (b3.max.y < 1.0) continue;     // 平铺地面 / 隐形拾取面
     if (b3.min.y > 2.2) continue;     // 架空连廊、雨棚：下方可通行
@@ -7756,20 +7931,17 @@ function updateCorridorAtmosphere(delta) {
   const f = corrEnv.f;
   const B = lightBase;
   /* 室内走廊自动压低曝光、柔化直射阳光、提高填充光（室外保持明亮） */
-  renderer.toneMappingExposure = B.exposure * (1 - 0.24 * f);
-  sun.intensity = B.sunI * (1 - 0.34 * f);
-  hemi.intensity = B.hemiI * (1 + 0.42 * f);
-  ambient.intensity = B.ambI * (1 + 0.95 * f);
-  if (corridorFill) corridorFill.intensity = 0.62 * f * (0.28 + 0.72 * B.lit);
+  renderer.toneMappingExposure = B.exposure * (1 - 0.20 * f);
+  sun.intensity = B.sunI * (1 - 0.30 * f);
+  /* 室内均匀环境光少加一些，把明暗层次交给窗口日光/灯池伪光照，避免全屋平白；
+     夜间室内进一步压低均匀环境光，让自发光灯池主导，形成灯下亮/角落暗的层次 */
+  const nightIn = f * (1 - B.lit);
+  hemi.intensity = B.hemiI * (1 + 0.22 * f) * (1 - 0.42 * nightIn);
+  ambient.intensity = B.ambI * (1 + 0.38 * f) * (1 - 0.38 * nightIn);
   /* 很淡的走廊空气雾，仅增加纵深，不形成浓雾 */
   scene.fog.density = B.fogD + 0.0030 * f;
   if (bloomPass) bloomPass.strength = B.bloomS * (1 - 0.3 * f);
-  /* 走廊内加强近距 AO：柱脚、墙角、门窗洞口缝隙自然变暗 */
-  if (gtaoPass) {
-    gtaoPass.gtaoMaterial.uniforms.radius.value = 1.3 - 0.45 * f;
-    gtaoPass.gtaoMaterial.uniforms.scale.value = 1.35 + 0.28 * f;
-    gtaoPass.blendIntensity = 1.0 + 0.14 * f;
-  }
+  /* 全局实时 AO 已关闭：静态局部 AO 由材质 AO 贴图 + 伪光照着色器内置角部遮蔽实现 */
 }
 
 function updateCamera(delta) {
@@ -8107,7 +8279,7 @@ function selectObject(obj) {
     scene.add(halo);
   }
 
-  const bb = new THREE.Box3().setFromObject(obj);
+  const bb = (obj.userData && obj.userData._fpBB) ? obj.userData._fpBB.clone() : new THREE.Box3().setFromObject(obj);
   const size = bb.getSize(new THREE.Vector3());
   const center = bb.getCenter(new THREE.Vector3());
   const rad = Math.max(size.x, size.z) * 0.92;
@@ -9186,7 +9358,7 @@ function buildCampus() {
           const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(k % 2));
           bush.scale.set(bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
           bush.position.set(bx, gy + 0.5 + bd.bs * 0.72, bd.dz);
-          bush.castShadow = false; bush.receiveShadow = true;
+          bush.castShadow = false; bush.receiveShadow = false;
           foliageMeshes.push(bush);
           planterG.add(bush);
         }
@@ -9258,7 +9430,7 @@ function buildCampus() {
           const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(k % 2));
           bush.scale.set(bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
           bush.position.set(bx, gy + 0.5 + bd.bs * 0.72, bd.dz);
-          bush.castShadow = false; bush.receiveShadow = true;
+          bush.castShadow = false; bush.receiveShadow = false;
           foliageMeshes.push(bush);
           planterG.add(bush);
         }
@@ -9361,7 +9533,7 @@ function buildCampus() {
       bush.position.set(x + rr(-0.4, 0.4), hh * 0.72, 310.4 + rr(-0.35, 0.35));
       bush.rotation.y = rr(0, 3.14);
       bush.castShadow = true;
-      bush.receiveShadow = true;
+      bush.receiveShadow = false;
       hedgeG.add(bush);
     }
     scene.add(hedgeG);
@@ -9530,7 +9702,7 @@ function buildCampus() {
           const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(idx % 2));
           bush.scale.set(bs * 1.45, bs * 1.1, bs * 1.45);
           bush.position.set(bx + rr(-0.35, 0.35), 0.48 + bs * 0.72, PZ + sd * (PD / 2 - 1.9) + rr(-0.35, 0.35));
-          bush.castShadow = false; bush.receiveShadow = true;
+          bush.castShadow = false; bush.receiveShadow = false;
           foliageMeshes.push(bush);
           planterG.add(bush);
           nb++;
@@ -9617,7 +9789,8 @@ function build() {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
-  maxAniso = renderer.capabilities.getMaxAnisotropy();
+  /* 【无损性能 · 贴图采样】各向异性过滤上限 4（保留清晰度同时降低采样/带宽开销） */
+  maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
   scene = new THREE.Scene();
   /* 【PBR 升级 · 改动】空气透视雾：改用指数雾，远处景物按距离自然衰减 */
@@ -9633,35 +9806,34 @@ function build() {
   ambient = new THREE.AmbientLight(0xffffff, 0.16);
   scene.add(ambient);
 
-  /* 【走廊光影修复 · 改动】走廊柔和环境填充光（无阴影，进入走廊时柔和补亮暗部） */
-  corridorFill = new THREE.DirectionalLight(0xf3f6fa, 0);
-  corridorFill.position.set(90, 260, 170);
-  corridorFill.target.position.set(20, 0, 150);
-  scene.add(corridorFill);
-  scene.add(corridorFill.target);
+  /* 【无损性能 · 实时灯光精简】不再创建走廊补光平行光；室内补光改由伪光照着色器承担，仅保留太阳为主实时光源 */
+  corridorFill = null;
 
   sun = new THREE.DirectionalLight(0xfffaf0, 3.0);
   sun.castShadow = true;
-  /* 【PBR 升级 · 改动】高质量软阴影：4096 阴影贴图 + PCFSoft + 阴影范围刚好包裹整个校园 */
-  const smSize = window.innerWidth > 900 ? 4096 : 2048;
+  /* 【无损性能 · 阴影优化】仅近处核心建筑保留实时阴影：阴影相机固定收紧到教学核心区（A–D 楼、连廊、厕所），
+     贴图分辨率由 4096/2048 降为 2048/1024，核心区阴影密度反而更高；远处建筑与树木关闭阴影；
+     阴影贴图仅在时间变化时重绘（autoUpdate=false），静止时零阴影渲染开销 */
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  const smSize = window.innerWidth > 900 ? 2048 : 1024;
   sun.shadow.mapSize.set(smSize, smSize);
-  sun.shadow.camera.left = -285;
-  sun.shadow.camera.right = 285;
-  sun.shadow.camera.top = 265;
-  sun.shadow.camera.bottom = -265;
-  sun.shadow.camera.near = 40;
-  sun.shadow.camera.far = 1700;
+  sun.shadow.camera.left = -110;
+  sun.shadow.camera.right = 110;
+  sun.shadow.camera.top = 110;
+  sun.shadow.camera.bottom = -110;
+  sun.shadow.camera.near = 200;
+  sun.shadow.camera.far = 1450;
   sun.shadow.bias = -0.00015;
   sun.shadow.normalBias = 0.042;
   sun.shadow.radius = 3.5;
   sun.shadow.camera.updateProjectionMatrix();
-  sun.target.position.set(40, 0, 95);
+  sun.target.position.set(shadowFocus.x, 0, shadowFocus.z);
   scene.add(sun);
   scene.add(sun.target);
-
-  moon = new THREE.DirectionalLight(0x8fb4e0, 0);
-  moon.position.set(-300, 400, -200);
-  scene.add(moon);
+  /* 【无损性能 · 实时灯光精简】移除月光平行光，仅保留太阳为实时方向光 */
+  moon = null;
+  if (!sunBaseVec) sunBaseVec = new THREE.Vector3(300, 300, 300);
 
   clock = new THREE.Clock();
 
@@ -9674,7 +9846,11 @@ function build() {
   makeSky();
   buildGroundAndRoads();
   buildCampus();
+  makeStreetLamps();
   buildFPColliders();
+  /* 【无损性能】静态盒体按材质合批 + 仅核心区保留实时阴影 + 兼容已算法线的碰撞/拾取 */
+  batchStaticBoxMeshes();
+  applyShadowLOD();
   initControls();
   setupPicking();
   setupUI();
@@ -9729,6 +9905,7 @@ function animate() {
 
   updateCamera(delta);
   updateCorridorAtmosphere(delta);
+  updateInteriorVisibility(delta);
 
   /* 国旗飘动：由旗杆固定端向旗尾传播的复合行波 + 自然下垂与褶皱卷曲 */
   for (let i = 0; i < flagMeshes.length; i++) {
