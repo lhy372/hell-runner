@@ -4705,22 +4705,61 @@ function addGround(x, z, w, d, baseMat, y, tile) {
   return mesh;
 }
 
-/* 篮球场地面 */
+/* 篮球场地面（标准 28 × 15 m 场地，外带 1 m 缓冲区；画布 600×340 = 30×17 m，20px/m） */
 function courtCanvas() {
-  const [c, x] = cv(560, 300);
-  x.fillStyle = '#43714f';
-  x.fillRect(0, 0, 560, 300);
-  x.strokeStyle = 'rgba(252,252,248,.95)';
-  x.lineWidth = 6;
-  x.strokeRect(14, 14, 532, 272);
-  x.beginPath(); x.moveTo(280, 14); x.lineTo(280, 286); x.stroke();
-  x.beginPath(); x.arc(280, 150, 48, 0, Math.PI * 2); x.stroke();
-  x.strokeRect(14, 91, 110, 118);
-  x.strokeRect(436, 91, 110, 118);
-  x.beginPath(); x.arc(124, 150, 48, Math.PI * 0.5, Math.PI * 1.5); x.stroke();
-  x.beginPath(); x.arc(436, 150, 48, -Math.PI * 0.5, Math.PI * 0.5); x.stroke();
-  x.beginPath(); x.arc(40, 150, 132, -Math.PI / 2, Math.PI / 2); x.stroke();
-  x.beginPath(); x.arc(520, 150, 132, Math.PI / 2, Math.PI * 1.5); x.stroke();
+  const [c, x] = cv(600, 340);
+  x.fillStyle = '#356b4c';
+  x.fillRect(0, 0, 600, 340);
+  /* 轻微斑驳，避免塑料感 */
+  for (let i = 0; i < 700; i++) {
+    const px = Math.random() * 600, py = Math.random() * 340;
+    x.fillStyle = Math.random() < 0.5
+      ? `rgba(20,48,32,${0.03 + Math.random() * 0.07})`
+      : `rgba(190,220,190,${0.02 + Math.random() * 0.05})`;
+    x.beginPath();
+    x.arc(px, py, 1 + Math.random() * 3.4, 0, Math.PI * 2);
+    x.fill();
+  }
+  x.strokeStyle = 'rgba(252,252,248,.94)';
+  x.lineWidth = 4.5;
+  x.lineJoin = 'round';
+  const X0 = 20, Y0 = 20, X1 = 580, Y1 = 320;   /* 28 × 15 m 边线 */
+  const cxm = 300, cym = 170;
+  const keyW = 4.9 * 20, keyL = 5.8 * 20, ftR = 1.8 * 20;
+  const hoopDX = 1.575 * 20, bbDX = 1.2 * 20;
+  const threeR = 6.75 * 20, corner = 0.9 * 20, raR = 1.25 * 20;
+  /* 边界、中线、中圈 */
+  x.strokeRect(X0, Y0, X1 - X0, Y1 - Y0);
+  x.beginPath(); x.moveTo(cxm, Y0); x.lineTo(cxm, Y1); x.stroke();
+  x.beginPath(); x.arc(cxm, cym, ftR, 0, Math.PI * 2); x.stroke();
+  function half(side) {
+    const bx = side < 0 ? X0 : X1;
+    const dir = side < 0 ? 1 : -1;
+    const hx = bx + dir * hoopDX;
+    /* 限制区（三秒区）+ 罚球圈 */
+    x.strokeRect(Math.min(bx, bx + dir * keyL), cym - keyW / 2, keyL, keyW);
+    x.beginPath(); x.arc(bx + dir * keyL, cym, ftR, 0, Math.PI * 2); x.stroke();
+    /* 三分线：平行于边线的两段直线 + 圆弧 */
+    const yTop = Y0 + corner, yBot = Y1 - corner;
+    const dx3 = Math.sqrt(Math.max(0, threeR * threeR - (cym - yTop) * (cym - yTop)));
+    const lineToX = hx + dir * dx3;
+    x.beginPath(); x.moveTo(bx, yTop); x.lineTo(lineToX, yTop); x.stroke();
+    x.beginPath(); x.moveTo(bx, yBot); x.lineTo(lineToX, yBot); x.stroke();
+    const ang = Math.atan2(yTop - cym, lineToX - hx);
+    x.beginPath();
+    x.arc(hx, cym, threeR, ang, -ang, side > 0);
+    x.stroke();
+    /* 篮板、篮筐、合理冲撞区 */
+    const bbx = bx + dir * bbDX;
+    x.beginPath(); x.moveTo(bbx, cym - 30); x.lineTo(bbx, cym + 30); x.stroke();
+    x.beginPath(); x.arc(hx, cym, 9, 0, Math.PI * 2); x.stroke();
+    x.beginPath();
+    if (side < 0) x.arc(hx, cym, raR, -Math.PI / 2, Math.PI / 2, false);
+    else x.arc(hx, cym, raR, Math.PI / 2, Math.PI * 1.5, false);
+    x.stroke();
+  }
+  half(-1);
+  half(1);
   return c;
 }
 
@@ -5900,10 +5939,10 @@ function buildGroundAndRoads() {
   addGround(93, 111, 62, 58, plazaMat, 0.112);      // 瀚文楼东侧银杏广场（黄区）
   addBlock(93, 111, 62, 58, 2);
 
-  /* ---------- 篮球场 ---------- */
+  /* ---------- 篮球场（标准 28×15 m，南北朝向，3 列 × 2 排） ---------- */
   const courtBase = new THREE.Mesh(
-    new THREE.PlaneGeometry(116, 86),
-    new THREE.MeshStandardMaterial({ color: 0x3c6a4e, roughness: 0.95 })
+    new THREE.PlaneGeometry(102, 82),
+    new THREE.MeshStandardMaterial({ color: 0x356b4c, roughness: 0.95 })
   );
   courtBase.rotation.x = -Math.PI / 2;
   courtBase.position.set(211, 0.145, 131);
@@ -5911,16 +5950,19 @@ function buildGroundAndRoads() {
   scene.add(courtBase);
 
   const courtMat = new THREE.MeshStandardMaterial({ map: tex(courtCanvas(), 1, 1), roughness: 0.9 });
+  /* 单块场地 30 × 17 m（含 1 m 缓冲区），长轴转到南北向 */
+  const courtGeo = new THREE.PlaneGeometry(30, 17);
+  courtGeo.rotateX(-Math.PI / 2);
+  courtGeo.rotateY(Math.PI / 2);
   for (let i = 0; i < 3; i++) {
     for (let j = 0; j < 2; j++) {
-      const ct = new THREE.Mesh(new THREE.PlaneGeometry(30, 16), courtMat);
-      ct.rotation.x = -Math.PI / 2;
-      ct.position.set(175 + i * 36, 0.152, 113 + j * 36);
+      const ct = new THREE.Mesh(courtGeo, courtMat);
+      ct.position.set(176 + i * 35, 0.152, 112 + j * 38);
       ct.receiveShadow = true;
       scene.add(ct);
     }
   }
-  addBlock(211, 131, 120, 90, 2);
+  addBlock(211, 131, 106, 86, 2);
 
   /* ---------- 培育园（东南水池园林，依卫星图） ---------- */
   addGround(232, 214, 64, 74, new THREE.MeshStandardMaterial({
