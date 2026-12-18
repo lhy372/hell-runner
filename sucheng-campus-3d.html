@@ -1888,6 +1888,95 @@ function makeMingde() {
   return G;
 }
 
+/* ================== 求真楼（回字形中空，位于明德楼北侧） ================== */
+function makeQiuzhen() {
+  const G = new THREE.Group();
+  G.position.set(90, 0, 171);
+
+  const W = 54, D = 50, H = 4 * 3.9;   // 15.6 m
+  const T = 12;                        // 翼楼进深
+  const iw = W - T * 2;                // 中庭宽 30
+  const id = D - T * 2;                // 中庭深 26
+
+  const matWide = facadeMaterial('brick2', Math.round(W / 4.2), 4);  // 54m 宽立面
+  const matDeep = facadeMaterial('brick2', Math.round(id / 4.2), 4); // 26m 宽立面
+  const matEnd = facadeMaterial('brick2', Math.round(T / 4.2), 4);   // 12m 翼楼端面
+  const matR = roofMaterial(0x5a6560);
+
+  const addWing = (w, h, d, mats, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    G.add(m);
+    return m;
+  };
+  /* 南翼（主立面，挂“求真楼”匾额）与北翼 */
+  addWing(W, H, T, [matEnd, matEnd, matR, matR, matWide, matWide], 0, H / 2, D / 2 - T / 2);
+  addWing(W, H, T, [matEnd, matEnd, matR, matR, matWide, matWide], 0, H / 2, -(D / 2 - T / 2));
+  /* 东翼与西翼（与南北翼相接成闭合回字） */
+  addWing(T, H, id, [matDeep, matDeep, matR, matR, matEnd, matEnd], W / 2 - T / 2, H / 2, 0);
+  addWing(T, H, id, [matDeep, matDeep, matR, matR, matEnd, matEnd], -(W / 2 - T / 2), H / 2, 0);
+
+  /* 白色檐口（沿回字形一圈，中庭上方留空） */
+  [[0, D / 2 - T / 2], [0, -(D / 2 - T / 2)]].forEach(o => {
+    G.add(box(W + 1.4, 1.0, T + 0.7, MATS.white, o[0], H + 0.5, o[1]));
+  });
+  [[-(W / 2 - T / 2) - 0.15, 0], [(W / 2 - T / 2) + 0.15, 0]].forEach(o => {
+    G.add(box(T + 1.0, 1.0, id - 0.7, MATS.white, o[0], H + 0.5, o[1]));
+  });
+  [[0, (D + 1) / 2], [0, -(D + 1) / 2]].forEach(o => {
+    G.add(box(W + 0.9, 0.4, 0.5, MATS.whiteWarm, o[0], H + 1.15, o[1]));
+  });
+  [[(W + 1) / 2, 0], [-(W + 1) / 2, 0]].forEach(o => {
+    G.add(box(0.5, 0.4, D + 1, MATS.whiteWarm, o[0], H + 1.15, o[1]));
+  });
+  /* 屋面：仅覆盖四面翼楼，中庭露天 */
+  [[0, D / 2 - T / 2], [0, -(D / 2 - T / 2)]].forEach(o => {
+    G.add(box(W - 1.2, 0.3, T - 1.2, matR, o[0], H + 1.0, o[1]));
+  });
+  [[-(W / 2 - T / 2), 0], [W / 2 - T / 2, 0]].forEach(o => {
+    G.add(box(T - 1.2, 0.3, id + 1.2, matR, o[0], H + 1.0, o[1]));
+  });
+
+  /* 台基（兼作中庭地坪） */
+  G.add(box(W + 2.2, 0.9, D + 2.2, MATS.whiteWarm, 0, 0.45, 0));
+  /* 南侧主入口台阶 */
+  G.add(box(18, 0.45, 3.0, MATS.whiteWarm, 0, 0.225, D / 2 + 2.2));
+
+  /* 中庭景观：草坪 + 十字石径 + 四角绿篱 */
+  const lawnM = new THREE.MeshStandardMaterial({ map: tex(grassTexture(), 3, 2), roughness: 1 });
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(iw - 3.0, id - 3.0), lawnM);
+  lawn.rotation.x = -Math.PI / 2;
+  lawn.position.set(0, 0.92, 0);
+  lawn.receiveShadow = true;
+  G.add(lawn);
+  const yardPathM = new THREE.MeshStandardMaterial({ color: 0xc9c2b3, roughness: 0.95 });
+  const yp1 = new THREE.Mesh(new THREE.PlaneGeometry(iw - 1.6, 3.0), yardPathM);
+  yp1.rotation.x = -Math.PI / 2;
+  yp1.position.set(0, 0.93, 0);
+  yp1.receiveShadow = true;
+  G.add(yp1);
+  const yp2 = new THREE.Mesh(new THREE.PlaneGeometry(3.0, id - 1.6), yardPathM);
+  yp2.rotation.x = -Math.PI / 2;
+  yp2.position.set(0, 0.932, 0);
+  yp2.receiveShadow = true;
+  G.add(yp2);
+  const yardHedgeM = new THREE.MeshStandardMaterial({ color: 0x3f6631, roughness: 0.97 });
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(s => {
+    G.add(box(7.0, 1.4, 4.0, yardHedgeM, s[0] * (iw / 2 - 5.4), 1.62, s[1] * (id / 2 - 3.8)));
+  });
+
+  G.userData.info = {
+    tag: 'SCIENCE',
+    title: '求真楼 · 实验楼',
+    desc: '位于明德楼北侧的实验楼，回字形布局、四面翼楼围合露天中庭，物理、化学、生物三学科共 18 间标准实验室，另设创客空间、机器人教室与危化品专用库房。',
+    m1: '54 × 50 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数'
+  };
+  pickables.push(G);
+  return G;
+}
+
 /* ================== A/B/C/D 教学楼组团 ================== */
 /* 每栋 5 层、层高 3.7 m：每层 8 间教室 + 2 间办公室；
    楼梯间在东端，A/C 楼在北面、B/D 楼在南面，东侧山墙仅楼梯转角处每层设一窗；
@@ -5631,12 +5720,9 @@ function buildCampus() {
     m1: '66 × 14 m', m1l: '建筑尺寸', m2: '5 层 · 首层可进入', m2l: '规模'
   })));
 
-  /* ===== 求真楼（明德楼北侧，两楼南北对齐）===== */
-  place({
-    x: 90, z: 171, w: 54, d: 50, floors: 4, floorH: 3.9,
-    style: 'brick2', roof: 'hip', roofH: 5.4, roofColor: 0x5a6560,
-    info: { tag: 'SCIENCE', title: '求真楼 · 实验楼', desc: '位于明德楼北侧的实验楼，物理、化学、生物三学科共 18 间标准实验室，另设创客空间、机器人教室与危化品专用库房。', m1: '54 × 50 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数' }
-  });
+  /* ===== 求真楼（明德楼北侧，两楼南北对齐，回字形中空）===== */
+  scene.add(makeQiuzhen());
+  addBlock(90, 171, 54, 50, 4);
   {
     /* 求真楼楼名匾额（南立面正中） */
     const qt = new THREE.CanvasTexture(plaqueCanvas('求真楼'));
