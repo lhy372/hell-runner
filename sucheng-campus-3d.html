@@ -6625,19 +6625,19 @@ function buildCampus() {
   /* ===== 宿舍区（西北，两列三排）===== */
   const dormStyle = { style: 'dorm', roof: 'gable', roofH: 4.0, roofColor: 0x5f6a66 };
   place(Object.assign({}, dormStyle, {
-    x: -146, z: -84, w: 70, d: 22, floors: 5, floorH: 3.2,
-    info: { tag: 'RESIDENCE', title: '教工公寓', desc: '青年教师与单身教职工周转住房，五层砖混结构，南向通长阳台，底层设门厅与值班室。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
+    x: -146, z: -84, w: 70, d: 15, floors: 5, floorH: 3.2,
+    info: { tag: 'RESIDENCE', title: '教工公寓', desc: '青年教师与单身教职工周转住房，五层砖混结构，南向通长阳台，底层设门厅与值班室。', m1: '70 × 15 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
   }));
   [['女生宿舍 1 号楼', -44], ['女生宿舍 2 号楼', -4]].forEach(v => {
     place(Object.assign({}, dormStyle, {
-      x: -146, z: v[1], w: 70, d: 22, floors: 5, floorH: 3.2,
-      info: { tag: 'DORMITORY', title: v[0], desc: '五层女生公寓，每层 6 间大宿舍（约 11m 开间），设公共盥洗、淋浴与自习角，一层为宿管与洗衣房。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
+      x: -146, z: v[1], w: 70, d: 15, floors: 5, floorH: 3.2,
+      info: { tag: 'DORMITORY', title: v[0], desc: '五层女生公寓，每层 6 间大宿舍（约 11m 开间），设公共盥洗、淋浴与自习角，一层为宿管与洗衣房。', m1: '70 × 15 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
     }));
   });
   [['男生宿舍 1 号楼', -84], ['男生宿舍 2 号楼', -44], ['男生宿舍 3 号楼', -4]].forEach(v => {
     place(Object.assign({}, dormStyle, {
-      x: -62, z: v[1], w: 70, d: 22, floors: 5, floorH: 3.2,
-      info: { tag: 'DORMITORY', title: v[0], desc: '五层男生公寓，每层 6 间大宿舍（约 11m 开间）；三栋楼东端由两座连接门厅两两相连成整体，学生平时从门厅进入各栋宿舍。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
+      x: -62, z: v[1], w: 70, d: 15, floors: 5, floorH: 3.2,
+      info: { tag: 'DORMITORY', title: v[0], desc: '五层男生公寓，每层 6 间大宿舍（约 11m 开间）；三栋楼东端由两座连接门厅两两相连成整体，学生平时从门厅进入各栋宿舍。', m1: '70 × 15 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
     }));
   });
 
@@ -6645,14 +6645,14 @@ function buildCampus() {
   function makeBoyDormLink(cz) {
     const g = new THREE.Group();
     g.position.set(-36, 0, cz);
-    /* 与南北两侧宿舍楼各重叠约 2m，形成连为一体的整体 */
+    /* 与南北两侧宿舍楼各重叠约 2m，跨越加宽后的楼间庭院连成整体 */
     const body = makeBuilding({
-      x: 0, z: 0, w: 20, d: 22, floors: 5, floorH: 3.2,
+      x: 0, z: 0, w: 20, d: 29, floors: 5, floorH: 3.2,
       style: 'dorm', roof: 'hip', roofH: 2.4, roofColor: 0x5f6a66, steps: false,
       info: {
         tag: 'DORM ENTRANCE', title: '男生公寓门厅',
         desc: '位于男生宿舍楼东端、两栋宿舍楼之间的连接门厅，与南北相邻两栋宿舍楼连为一体。五层，首层设门禁大厅、宿管值班室与快递存放点，学生平时由此进入各栋宿舍楼。',
-        m1: '20 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数'
+        m1: '20 × 29 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数'
       }
     });
     g.add(body);
@@ -6690,7 +6690,7 @@ function buildCampus() {
     sign.rotation.y = Math.PI / 2;
     g.add(sign);
     scene.add(g);
-    addBlock(-36, cz, 22, 24, 6);
+    addBlock(-36, cz, 24, 33, 6);
   }
   makeBoyDormLink(-64);
   makeBoyDormLink(-24);
@@ -7378,7 +7378,66 @@ function buildCampus() {
       gIdx++;
     }
   }
-  /* 宿舍区：清空铺装场地内部树木，仅在四周边缘种一圈树 */
+  /* 宿舍楼间庭院花坛：与教学楼旁相同做法（石砌矮沿 + 种植土 + 灌木丛 + 低矮乔木） */
+  {
+    const curbM = new THREE.MeshStandardMaterial({ color: 0xd9d3c4, roughness: 0.9 });
+    const soilM = new THREE.MeshStandardMaterial({ color: 0x5b4a34, roughness: 1 });
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x3f6631, roughness: 0.95 });
+    const leafM2 = new THREE.MeshStandardMaterial({ color: 0x4f7a3a, roughness: 0.95 });
+    const dormBeds = [
+      /* 西列（教工公寓 / 女生宿舍）两处楼间庭院 */
+      { cx: -146, cz: -64, w: 54, d: 9, trees: 4 },
+      { cx: -146, cz: -24, w: 54, d: 9, trees: 4 },
+      /* 东列（男生宿舍）两处楼间庭院，避让东端连接门厅 */
+      { cx: -71, cz: -64, w: 42, d: 9, trees: 3 },
+      { cx: -71, cz: -24, w: 42, d: 9, trees: 3 }
+    ];
+    dormBeds.forEach((bd, bi) => {
+      const PX = bd.cx, PZ = bd.cz, PW = bd.w, PD = bd.d;
+      const planterG = new THREE.Group();
+      planterG.add(box(PW, 0.58, 0.42, curbM, PX, 0.29, PZ - PD / 2));
+      planterG.add(box(PW, 0.58, 0.42, curbM, PX, 0.29, PZ + PD / 2));
+      planterG.add(box(0.42, 0.58, PD, curbM, PX - PW / 2, 0.29, PZ));
+      planterG.add(box(0.42, 0.58, PD, curbM, PX + PW / 2, 0.29, PZ));
+      planterG.add(box(PW - 0.8, 0.16, PD - 0.8, soilM, PX, 0.42, PZ));
+      /* 灌木丛：沿花坛南北两侧成排 */
+      let nb = 0;
+      const nBush = Math.floor((PW - 4.4) / 4.2) + 1;
+      for (let k = 0; k < nBush; k++) {
+        const bx = PX - PW / 2 + 2.2 + k * ((PW - 4.4) / Math.max(1, nBush - 1));
+        [-1, 1].forEach(sd => {
+          const idx = k + (sd > 0 ? 1 : 0);
+          if (idx % 6 === 3) return;   // 少量错落留白，避免呆板
+          const bs = rr(0.85, 1.2);
+          const bush = new THREE.Mesh(new THREE.SphereGeometry(bs, 7, 5), idx % 2 ? leafM : leafM2);
+          bush.scale.set(1.15, 0.85, 1.15);
+          bush.position.set(bx + rr(-0.35, 0.35), 0.5 + bs * 0.55, PZ + sd * (PD / 2 - 1.9) + rr(-0.35, 0.35));
+          bush.castShadow = true; bush.receiveShadow = true;
+          planterG.add(bush);
+          nb++;
+        });
+      }
+      /* 花坛中部：低矮小乔木 */
+      for (let k = 0; k < bd.trees; k++) {
+        const tx = PX - PW / 2 + 8 + k * ((PW - 16) / Math.max(1, bd.trees - 1));
+        treeSpots.push({
+          x: tx + rr(-1.2, 1.2), z: PZ + rr(-1.4, 1.4),
+          s: rr(0.72, 0.9), t: 0,
+          r: true, planter: true
+        });
+      }
+      planterG.userData.info = {
+        tag: 'COURTYARD', title: '宿舍庭院花坛（' + (bi + 1) + ' / 4）',
+        desc: '位于两栋宿舍楼之间的铺装庭院中央，四面石砌矮沿，坛内种植低矮灌木与较矮的小乔木，做法与教学楼旁的花坛一致，为宿舍区提供绿意与休憩空间。',
+        m1: PW + ' × ' + PD + ' m', m1l: '花坛尺寸',
+        m2: bd.trees + ' 株低乔木 + ' + nb + ' 丛灌木', m2l: '植栽'
+      };
+      pickables.push(planterG);
+      scene.add(planterG);
+    });
+  }
+
+  /* 宿舍区：清空铺装场地内部树木（花坛树除外），仅在四周边缘种一圈树 */
   for (let i = treeSpots.length - 1; i >= 0; i--) {
     const t = treeSpots[i];
     if (t.planter || t.south || t.dormEdge) continue;
