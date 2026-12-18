@@ -673,9 +673,129 @@ function asphaltTexture() {
   return c;
 }
 
+/* 宿舍楼立面：单个开间 = 一间大宿舍（约 11.6m 宽 × 3.2m 层高），红砖墙 + 白壁柱 + 四联大窗 + 阳台玻璃门 + 空调外机 */
+function dormFacadeCanvas() {
+  if (facadeCache.has('dorm')) return facadeCache.get('dorm');
+  const W = 256, H = 232;
+  const [ac, a] = cv(W, H);
+  const [ec, e] = cv(W, H);
+  e.fillStyle = '#000';
+  e.fillRect(0, 0, W, H);
+  const wall = '#ac5b45', wall2 = '#9d513c', joint = '#813f2e', trim = '#f5eee0';
+  a.fillStyle = wall;
+  a.fillRect(0, 0, W, H);
+  /* 砖纹（横向 0.5m≈11px，竖向 0.11m≈8px） */
+  const bh = 8, bw = 11;
+  for (let y = 0, row = 0; y < H; y += bh, row++) {
+    a.fillStyle = Math.random() > 0.4 ? wall2 : wall;
+    a.fillRect(0, y, W, bh - 1);
+    a.fillStyle = joint;
+    a.fillRect(0, y + bh - 1, W, 1);
+    const off = (row % 2) * (bw / 2);
+    for (let x = off; x < W; x += bw) {
+      a.fillStyle = 'rgba(0,0,0,.10)';
+      a.fillRect(x, y, 1, bh - 1);
+    }
+  }
+  /* 白壁柱（开间分界） */
+  a.fillStyle = trim;
+  a.fillRect(0, 0, 7, H);
+  a.fillStyle = 'rgba(0,0,0,.12)';
+  a.fillRect(7, 0, 2, H);
+  /* 宿舍大窗（3.5m × 1.55m，四联，窗台高约 0.95m） */
+  const wx = 30, wy = 52, ww = 78, wh = 112;
+  a.fillStyle = 'rgba(0,0,0,.14)';
+  a.fillRect(wx - 4, wy - 4, ww + 10, wh + 10);
+  a.fillStyle = trim;
+  a.fillRect(wx - 4, wy - 4, ww + 8, 5);
+  a.fillRect(wx - 4, wy - 4, 5, wh + 8);
+  a.fillRect(wx + ww - 1, wy - 4, 5, wh + 8);
+  a.fillRect(wx - 4, wy + wh - 1, ww + 8, 5);
+  const g1 = a.createLinearGradient(wx, wy, wx + ww * 0.5, wy + wh);
+  g1.addColorStop(0, '#93b3ca');
+  g1.addColorStop(0.36, '#2a3946');
+  g1.addColorStop(1, '#18222c');
+  a.fillStyle = g1;
+  a.fillRect(wx, wy, ww, wh);
+  a.fillStyle = 'rgba(228,222,206,.20)';
+  a.fillRect(wx + 4, wy + 3, ww * 0.20, wh - 6);
+  a.fillStyle = 'rgba(14,18,24,.25)';
+  a.fillRect(wx + ww * 0.64, wy + wh * 0.56, ww * 0.32, wh * 0.44);
+  a.fillStyle = 'rgba(205,232,252,.20)';
+  a.beginPath();
+  a.moveTo(wx, wy); a.lineTo(wx + ww * 0.42, wy);
+  a.lineTo(wx + ww * 0.10, wy + wh); a.lineTo(wx, wy + wh);
+  a.closePath(); a.fill();
+  a.fillStyle = 'rgba(242,236,224,.92)';
+  [0.25, 0.5, 0.75].forEach(t => a.fillRect(wx + ww * t - 1.5, wy, 3, wh));
+  a.fillRect(wx, wy + wh * 0.36, ww, 2.5);
+  a.fillStyle = 'rgba(240,232,216,.75)';
+  a.fillRect(wx - 7, wy + wh + 5, ww + 14, 5);
+  a.fillStyle = 'rgba(0,0,0,.18)';
+  a.fillRect(wx - 9, wy + wh + 10, ww + 18, 3);
+  /* 阳台玻璃门（1.55m × 2.45m） */
+  const dx0 = 140, dy0 = 40, dw = 34, dh = 184;
+  a.fillStyle = trim;
+  a.fillRect(dx0 - 4, dy0 - 4, dw + 8, 5);
+  a.fillRect(dx0 - 4, dy0 - 4, 5, dh + 8);
+  a.fillRect(dx0 + dw - 1, dy0 - 4, 5, dh + 8);
+  a.fillRect(dx0 - 4, dy0 + dh - 1, dw + 8, 5);
+  const g3 = a.createLinearGradient(dx0, dy0, dx0 + dw, dy0 + dh);
+  g3.addColorStop(0, '#8aacc4');
+  g3.addColorStop(0.4, '#2a3946');
+  g3.addColorStop(1, '#161f28');
+  a.fillStyle = g3;
+  a.fillRect(dx0, dy0, dw, dh);
+  a.fillStyle = 'rgba(240,234,222,.9)';
+  a.fillRect(dx0 + dw / 2 - 1.5, dy0, 3, dh);
+  a.fillRect(dx0, dy0 + dh * 0.32, dw, 2.5);
+  a.fillStyle = 'rgba(15,20,26,.30)';
+  a.fillRect(dx0 + 3, dy0 + dh * 0.55, dw - 6, dh * 0.42);
+  /* 空调外机（窗下方） */
+  a.fillStyle = '#d9d6cc';
+  a.fillRect(60, 174, 34, 32);
+  a.fillStyle = '#b9b6ac';
+  a.fillRect(60, 174, 34, 5);
+  a.fillStyle = 'rgba(60,64,66,.55)';
+  for (let k = 0; k < 4; k++) a.fillRect(64, 183 + k * 5.5, 26, 2);
+  a.fillStyle = 'rgba(0,0,0,.25)';
+  a.fillRect(58, 206, 38, 3);
+  /* 层间楼板线 */
+  a.fillStyle = 'rgba(244,236,220,.55)';
+  a.fillRect(0, H - 9, W, 9);
+  a.fillStyle = 'rgba(0,0,0,.16)';
+  a.fillRect(0, H - 2, W, 2);
+  /* 雨水流痕 */
+  for (let k = 0; k < 16; k++) {
+    const sx = Math.random() * W, sy = Math.random() * H * 0.55, sl = 20 + Math.random() * 70;
+    const gg = a.createLinearGradient(0, sy, 0, sy + sl);
+    gg.addColorStop(0, `rgba(30,22,16,${0.03 + Math.random() * 0.06})`);
+    gg.addColorStop(1, 'rgba(30,22,16,0)');
+    a.fillStyle = gg;
+    a.fillRect(sx, sy, 1.4 + Math.random() * 2.6, sl);
+  }
+  /* 夜景发光窗与阳台门 */
+  const g2 = e.createLinearGradient(0, wy, 0, wy + wh);
+  g2.addColorStop(0, '#ffe3b4');
+  g2.addColorStop(0.55, '#ffcf8e');
+  g2.addColorStop(1, '#e8a962');
+  e.fillStyle = g2;
+  e.fillRect(wx, wy, ww, wh);
+  e.fillRect(dx0, dy0, dw, dh);
+  e.fillStyle = 'rgba(40,20,0,.6)';
+  [0.25, 0.5, 0.75].forEach(t => e.fillRect(wx + ww * t - 1.5, wy, 3, wh));
+  e.fillRect(wx, wy + wh * 0.36, ww, 2.5);
+  e.fillRect(dx0 + dw / 2 - 1.5, dy0, 3, dh);
+  e.fillRect(dx0, dy0 + dh * 0.32, dw, 2.5);
+  const pair = { albedo: ac, emissive: ec };
+  facadeCache.set('dorm', pair);
+  return pair;
+}
+
 /* 立面纹理：4m(宽) x 3.6m(高) 一个开间 */
 const facadeCache = new Map();
 function facadeCanvas(style) {
+  if (style === 'dorm') return dormFacadeCanvas();
   if (facadeCache.has(style)) return facadeCache.get(style);
 
   const W = 256, H = 232;
@@ -809,6 +929,35 @@ const facadeBumpCache = new Map();
 function facadeBumpCanvas(style) {
   if (facadeBumpCache.has(style)) return facadeBumpCache.get(style);
   const W = 256, H = 232;
+  if (style === 'dorm') {
+    const [bc, b] = cv(W, H);
+    b.fillStyle = '#ababab'; b.fillRect(0, 0, W, H);
+    const bh = 8, bw = 11;
+    for (let y = 0, row = 0; y < H; y += bh, row++) {
+      b.fillStyle = row % 2 ? '#bdbdbd' : '#a9a9a9';
+      b.fillRect(0, y, W, bh - 2);
+      b.fillStyle = '#565656';
+      b.fillRect(0, y + bh - 2, W, 2);
+      const off = (row % 2) * (bw / 2);
+      for (let x = off - bw; x < W; x += bw) {
+        const v = 150 + Math.floor(Math.random() * 68);
+        b.fillStyle = `rgb(${v},${v},${v})`;
+        b.fillRect(x + 1, y + 1, bw - 2, bh - 3);
+      }
+    }
+    b.fillStyle = '#ececec'; b.fillRect(0, 0, 7, H);
+    b.fillStyle = '#8a8a8a'; b.fillRect(30, 52, 78, 112);
+    b.fillStyle = '#f2f2f2';
+    b.fillRect(26, 48, 86, 5); b.fillRect(26, 48, 5, 120);
+    b.fillRect(103, 48, 5, 120); b.fillRect(26, 159, 86, 5);
+    b.fillStyle = '#8a8a8a'; b.fillRect(140, 40, 34, 184);
+    b.fillStyle = '#f2f2f2';
+    b.fillRect(136, 36, 42, 5); b.fillRect(136, 36, 5, 192);
+    b.fillRect(173, 36, 5, 192); b.fillRect(136, 219, 42, 5);
+    b.fillStyle = '#d8d8d8'; b.fillRect(0, H - 9, W, 9);
+    facadeBumpCache.set('dorm', bc);
+    return bc;
+  }
   const [bc, b] = cv(W, H);
   b.fillStyle = '#ababab'; b.fillRect(0, 0, W, H);
   const bh = 8, bw = 30;
@@ -1227,8 +1376,10 @@ function makeBuilding(o) {
   const roofColor = o.roofColor === undefined ? 0x4c5854 : o.roofColor;
   const tint = o.tint || 0xffffff;
 
-  const matF = facadeMaterial(style, Math.max(2, Math.round(w / 4.2)), floors, tint);
-  const matS = facadeMaterial(style, Math.max(2, Math.round(d / 4.2)), floors, tint);
+  /* 宿舍楼一间开间约 11.6m，普通楼 4.2m */
+  const bayW = style === 'dorm' ? 11.6 : 4.2;
+  const matF = facadeMaterial(style, Math.max(2, Math.round(w / bayW)), floors, tint);
+  const matS = facadeMaterial(style, Math.max(2, Math.round(d / bayW)), floors, tint);
   const matR = roofMaterial(roofColor);
 
   const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), [matS, matS, matR, matR, matF, matF]);
@@ -6472,23 +6623,77 @@ function buildCampus() {
   scene.add(makeGate(312));
 
   /* ===== 宿舍区（西北，两列三排）===== */
-  const dormStyle = { style: 'brick3', roof: 'gable', roofH: 4.0, roofColor: 0x5f6a66 };
+  const dormStyle = { style: 'dorm', roof: 'gable', roofH: 4.0, roofColor: 0x5f6a66 };
   place(Object.assign({}, dormStyle, {
     x: -146, z: -84, w: 70, d: 22, floors: 5, floorH: 3.2,
     info: { tag: 'RESIDENCE', title: '教工公寓', desc: '青年教师与单身教职工周转住房，五层砖混结构，南向通长阳台，底层设门厅与值班室。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
   }));
   [['女生宿舍 1 号楼', -44], ['女生宿舍 2 号楼', -4]].forEach(v => {
     place(Object.assign({}, dormStyle, {
-      x: -146, z: v[1], w: 70, d: 22, floors: 6, floorH: 3.2,
-      info: { tag: 'DORMITORY', title: v[0], desc: '六层女生公寓，每层 22 间四人间，设公共盥洗、淋浴与自习角，一层为宿管与洗衣房。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '6 层', m2l: '层数' }
+      x: -146, z: v[1], w: 70, d: 22, floors: 5, floorH: 3.2,
+      info: { tag: 'DORMITORY', title: v[0], desc: '五层女生公寓，每层 6 间大宿舍（约 11m 开间），设公共盥洗、淋浴与自习角，一层为宿管与洗衣房。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
     }));
   });
   [['男生宿舍 1 号楼', -84], ['男生宿舍 2 号楼', -44], ['男生宿舍 3 号楼', -4]].forEach(v => {
     place(Object.assign({}, dormStyle, {
-      x: -62, z: v[1], w: 70, d: 22, floors: 6, floorH: 3.2,
-      info: { tag: 'DORMITORY', title: v[0], desc: '男生公寓，六层内廊式布局，每层设公共卫生间与开水间，楼间绿化庭院供课间活动。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '6 层', m2l: '层数' }
+      x: -62, z: v[1], w: 70, d: 22, floors: 5, floorH: 3.2,
+      info: { tag: 'DORMITORY', title: v[0], desc: '五层男生公寓，每层 6 间大宿舍（约 11m 开间）；三栋楼东端由两座连接门厅两两相连成整体，学生平时从门厅进入各栋宿舍。', m1: '70 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数' }
     }));
   });
+
+  /* ----- 男生宿舍楼间连接门厅（东侧，与相邻两栋连为一体，学生由此进入） ----- */
+  function makeBoyDormLink(cz) {
+    const g = new THREE.Group();
+    g.position.set(-36, 0, cz);
+    /* 与南北两侧宿舍楼各重叠约 2m，形成连为一体的整体 */
+    const body = makeBuilding({
+      x: 0, z: 0, w: 20, d: 22, floors: 5, floorH: 3.2,
+      style: 'dorm', roof: 'hip', roofH: 2.4, roofColor: 0x5f6a66, steps: false,
+      info: {
+        tag: 'DORM ENTRANCE', title: '男生公寓门厅',
+        desc: '位于男生宿舍楼东端、两栋宿舍楼之间的连接门厅，与南北相邻两栋宿舍楼连为一体。五层，首层设门禁大厅、宿管值班室与快递存放点，学生平时由此进入各栋宿舍楼。',
+        m1: '20 × 22 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数'
+      }
+    });
+    g.add(body);
+    /* 东侧主入口：三级台阶 + 平台、雨棚与立柱、双开玻璃门 */
+    const EX = 10;   // 东立面（局部坐标）
+    g.add(box(2.6, 0.90, 5.2, MATS.whiteWarm, EX + 1.3, 0.45, 0));
+    g.add(box(1.1, 0.60, 5.8, MATS.whiteWarm, EX + 3.15, 0.30, 0));
+    g.add(box(1.1, 0.30, 6.4, MATS.whiteWarm, EX + 4.25, 0.15, 0));
+    g.add(box(4.9, 0.30, 8.8, MATS.white, EX + 2.5, 3.55, 0));
+    [-3.9, 3.9].forEach(pz => {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 3.4, 10), MATS.metal);
+      c.position.set(EX + 4.55, 1.70, pz);
+      c.castShadow = true;
+      g.add(c);
+    });
+    const doorGlass = new THREE.MeshStandardMaterial({ color: 0x33495c, roughness: 0.25, metalness: 0.35, emissive: 0x1a2836, emissiveIntensity: 0.35 });
+    g.add(box(0.14, 2.25, 3.6, doorGlass, EX + 0.05, 2.03, 0));
+    g.add(box(0.2, 0.16, 4.0, MATS.white, EX + 0.08, 3.2, 0));
+    g.add(box(0.2, 2.42, 0.18, MATS.white, EX + 0.08, 2.11, -1.9));
+    g.add(box(0.2, 2.42, 0.18, MATS.white, EX + 0.08, 2.11, 1.9));
+    g.add(box(0.18, 2.28, 0.09, MATS.white, EX + 0.1, 2.03, 0));
+    /* 门头招牌 */
+    const [sc, sx] = cv(360, 76);
+    sx.fillStyle = '#7d2f24'; sx.fillRect(0, 0, 360, 76);
+    sx.strokeStyle = '#d9b46a'; sx.lineWidth = 5; sx.strokeRect(4, 4, 352, 68);
+    sx.fillStyle = '#f3e6c4';
+    sx.font = '600 44px "PingFang SC","Microsoft YaHei",sans-serif';
+    sx.textAlign = 'center'; sx.textBaseline = 'middle';
+    sx.fillText('男生公寓', 180, 41);
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 0.92),
+      new THREE.MeshStandardMaterial({ map: tex(sc, 1, 1), roughness: 0.6 })
+    );
+    sign.position.set(EX + 4.96, 3.55, 0);
+    sign.rotation.y = Math.PI / 2;
+    g.add(sign);
+    scene.add(g);
+    addBlock(-36, cz, 22, 24, 6);
+  }
+  makeBoyDormLink(-64);
+  makeBoyDormLink(-24);
 
   /* ===== 行健楼（体育馆）===== */
   const gym = new THREE.Group();
