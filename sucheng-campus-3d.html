@@ -3657,28 +3657,18 @@ function makeTeachComplex(infos) {
             });
             signDefs.push({ x: (dX0 + dX1) / 2, text: '教师办公室', office: true });
           } else {
-            if (f === 0) {
-              /* 首层教室保留后门 + 两窗 */
-              const bdw = 1.1;
-              const bX1 = x1 - 0.45, bX0 = bX1 - bdw;
-              backDoorDefs.push({ x0: bX0, x1: bX1 });
-              backOpens.push({ x0: bX0, x1: bX1, y0: fTop, y1: fTop + 2.15 });
-              const bw = 1.75, bgap = 0.55;
-              const av0 = x0 + 0.4, av1 = bX0 - 0.35;
-              const ws = av0 + (av1 - av0 - (2 * bw + bgap)) / 2;
-              [[ws, ws + bw], [ws + bw + bgap, ws + 2 * bw + bgap]].forEach(pr => {
-                const o = { x0: pr[0], x1: pr[1], y0: fTop + 1.0, y1: fTop + 2.5 };
-                backOpens.push(o); backWins.push(o);
-              });
-            } else {
-              /* 上层教室后墙不设门（避免直通室外），改为居中两樘窗 */
-              const bw = 1.75, bgap = 0.55;
-              const ws = x0 + ((x1 - x0) - (2 * bw + bgap)) / 2;
-              [[ws, ws + bw], [ws + bw + bgap, ws + 2 * bw + bgap]].forEach(pr => {
-                const o = { x0: pr[0], x1: pr[1], y0: fTop + 1.0, y1: fTop + 2.5 };
-                backOpens.push(o); backWins.push(o);
-              });
-            }
+            /* 教室后门（南墙，靠东侧）+ 两窗：每层都有前后门；上层后门外接小阳台 */
+            const bdw = 1.1;
+            const bX1 = x1 - 0.45, bX0 = bX1 - bdw;
+            backDoorDefs.push({ x0: bX0, x1: bX1 });
+            backOpens.push({ x0: bX0, x1: bX1, y0: fTop, y1: fTop + 2.15 });
+            const bw = 1.75, bgap = 0.55;
+            const av0 = x0 + 0.4, av1 = bX0 - 0.35;
+            const ws = av0 + (av1 - av0 - (2 * bw + bgap)) / 2;
+            [[ws, ws + bw], [ws + bw + bgap, ws + 2 * bw + bgap]].forEach(pr => {
+              const o = { x0: pr[0], x1: pr[1], y0: fTop + 1.0, y1: fTop + 2.5 };
+              backOpens.push(o); backWins.push(o);
+            });
             signDefs.push({ x: (dX0 + dX1) / 2, text: labelMap.get(seg), office: false });
           }
         }
@@ -3715,6 +3705,29 @@ function makeTeachComplex(infos) {
         addI('trim', (x0 + x1) / 2, fTop + 2.24, zm, (x1 - x0) + 0.32, 0.16, WT + 0.08);
         addI('wood', x0 + 0.06, fTop + 1.05, BZ + zBackIn + side * 0.44, 0.06, 2.08, 0.86);
       });
+
+      /* 二至五层教室南侧小阳台：后门外接，带栏板与两侧挡板 */
+      if (f >= 1) {
+        aSegs.forEach(seg => {
+          if (seg.t !== 'room') return;
+          const bwB = seg.x1 - seg.x0;
+          const cxB = (seg.x0 + seg.x1) / 2;
+          const depthB = 1.5;
+          const zcB = zBackW + depthB / 2;
+          /* 阳台板（顶面与楼面齐平） */
+          addI('trim', cxB, fTop - 0.10, zcB, bwB, 0.2, depthB);
+          /* 南侧栏板 + 压顶 */
+          addI('trim', cxB, fTop + 0.42, zBackW + depthB - 0.06, bwB, 0.84, 0.12);
+          addI('stone', cxB, fTop + 0.87, zBackW + depthB - 0.06, bwB + 0.04, 0.08, 0.18);
+          /* 东西两侧挡板 */
+          addI('trim', seg.x0 + 0.06, fTop + 0.42, zcB, 0.12, 0.84, depthB);
+          addI('trim', seg.x1 - 0.06, fTop + 0.42, zcB, 0.12, 0.84, depthB);
+          /* 栏板碰撞（仅本层高度生效） */
+          addColRect(seg.x0, seg.x1, zBackW + depthB - 0.14, zBackW + depthB + 0.02, fTop, fTop + 1.0);
+          addColRect(seg.x0 - 0.02, seg.x0 + 0.14, zBackW, zBackW + depthB, fTop, fTop + 1.0);
+          addColRect(seg.x1 - 0.14, seg.x1 + 0.02, zBackW, zBackW + depthB, fTop, fTop + 1.0);
+        });
+      }
 
       /* 墙体碰撞（按层高分区）：前墙留门洞、后墙留后门/实墙、东西山墙 */
       {
@@ -3862,8 +3875,12 @@ function makeTeachComplex(infos) {
         });
         /* 梯井中隔碰撞：防止两梯跑之间翻越 */
         addColRect(cx - 0.07, cx + 0.07, Math.min(zof(2.0), zof(5.3)), Math.max(zof(2.0), zof(5.3)), fTop, fTop + FH);
-        /* 本层楼梯后段下方低净空区阻挡（避免走到休息平台底下方穿模） */
-        addColRect(x0, x1, Math.min(zof(5.1), zof(roomDepth)), Math.max(zof(5.1), zof(roomDepth)), fTop, fTop + 1.85);
+        /* 首层休息平台下方储物间隔墙（实体可见墙 + 对应碰撞，避免出现空气墙） */
+        if (f === 0) {
+          const zUnder = zof(5.3);
+          addI('int', cx, fTop + 0.80, zUnder, x1 - x0 - 0.04, 1.60, 0.12);
+          addColRect(x0, x1, zUnder - 0.08, zUnder + 0.08, fTop, fTop + 1.62);
+        }
       });
     }
 
@@ -4021,6 +4038,8 @@ function teachGroundAt(x, z, footY) {
         } else if (z >= zMin2 && z <= zMax2) {
           cand.push(yf);
         }
+        /* 教室南侧小阳台可行走面 */
+        if (seg.t === 'room' && z > zMax2 && z <= zMax2 + 1.5) cand.push(yf);
       }
     }
     const roomDepthA = zBackW - zFrontIW;    /* 9.84 */
@@ -7444,7 +7463,7 @@ function buildCampus() {
     { n: '正谊楼（D 楼）', d: '高三年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊沿立面通至最东端并设栏板收口，东端楼梯间设于楼内教室开间位置；每层经楼间开放连廊南接 C 楼。' },
     { n: '毓秀楼（C 楼）', d: '高二年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊通至东端并设栏板收口，东端楼梯间设于楼内教室开间位置；楼间连廊北接 D 楼、南接 B 楼。' },
     { n: '群英楼（B 楼）', d: '高一年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊通至东端并设栏板收口，东端楼梯间设于楼内教室开间位置；楼间连廊与 A、C 楼相通。' },
-    { n: '培菁楼（A 楼）', d: '初中部教学楼，五层外廊式建筑，五层全部开放可进入：每层自东向西为 3 间教室 + 1 间教师办公室（东起第 4 间）+ 3 间教室，共 30 个班级并逐班悬挂班牌；除东端楼梯间外，办公室西侧新增一座楼梯间，两座楼梯均贯通 1~5 层；为容纳新楼梯并保证教室开间不变小，楼体向西延长至 74m。教室内配黑板、讲台与蓝色课桌椅；北接 B 楼连廊，东临校门内广场。' }
+    { n: '培菁楼（A 楼）', d: '初中部教学楼，五层外廊式建筑，五层全部开放可进入：每层自东向西为 3 间教室 + 1 间教师办公室（东起第 4 间）+ 3 间教室，共 30 个班级并逐班悬挂班牌；每间教室设前后双门，二至五层后门外接南向小阳台；除东端楼梯间外，办公室西侧新增一座楼梯间，两座楼梯均贯通 1~5 层；为容纳新楼梯并保证教室开间不变小，楼体向西延长至 74m。教室内配黑板、讲台与蓝色课桌椅；北接 B 楼连廊，东临校门内广场。' }
   ];
   makeTeachComplex(teachNames.map((t, i) => ({
     tag: 'TEACHING', title: t.n, desc: t.d,
