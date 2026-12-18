@@ -1771,14 +1771,31 @@ function makeMingde() {
   });
   matF.userData.glowScale = 0.42;
   windowMats.push(matF);
-  const matS = facadeMaterial('brick', Math.round(D / 4.2), 4);
+  /* 回字形平面：四面翼楼围合露天中庭，中间完全中空 */
+  const T = 12;                        // 翼楼进深
+  const iw = W - T * 2;                // 中庭宽 32
+  const id = D - T * 2;                // 中庭深 26
+  const matEnd = facadeMaterial('brick', Math.round(T / 4.2), 4);   // 12m 翼楼端面
+  const matNS = facadeMaterial('brick', Math.round(id / 4.2), 4);   // 26m 南北外立面
+  const matE = facadeMaterial('brick', Math.round(W / 4.2), 4);     // 56m 东立面
+  const matInW = facadeMaterial('brick', Math.round(W / 4.2), 4);   // 中庭东西内壁
+  const matInS = facadeMaterial('brick', Math.round(id / 4.2), 4);  // 中庭南北内壁
   const matR = roofMaterial(0x6d7478);
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, D), [matS, matS, matR, matR, matF, matF]);
-  body.position.y = H / 2;
-  body.castShadow = true;
-  body.receiveShadow = true;
-  G.add(body);
+  const addWing = (w, h, d, mats, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    G.add(m);
+    return m;
+  };
+  /* 西翼（主入口一侧，保留完整前立面）与东翼 */
+  addWing(W, H, T, [matEnd, matEnd, matR, matR, matF, matInW], 0, H / 2, D / 2 - T / 2);
+  addWing(W, H, T, [matEnd, matEnd, matR, matR, matInW, matE], 0, H / 2, -(D / 2 - T / 2));
+  /* 北翼与南翼（与东西翼相接成闭合回字） */
+  addWing(T, H, id, [matInS, matNS, matR, matR, matInS, matInS], -(W / 2 - T / 2), H / 2, 0);
+  addWing(T, H, id, [matNS, matInS, matR, matR, matInS, matInS], W / 2 - T / 2, H / 2, 0);
 
   /* 正面竖向壁柱：增强立体感 */
   const pilMat = new THREE.MeshStandardMaterial({ color: 0x92493a, roughness: 0.95 });
@@ -1787,25 +1804,54 @@ function makeMingde() {
     G.add(box(0.9, 0.26, 0.55, MATS.whiteWarm, px, H - 0.8, D / 2 + 0.24));
   });
 
-  /* 白色大檐口 */
-  const cor = new THREE.Mesh(
-    new THREE.BoxGeometry(W + 1.6, 1.0, D + 1.6),
-    [MATS.white, MATS.white, matR, MATS.white, MATS.white, MATS.white]
-  );
-  cor.position.y = H + 0.5;
-  cor.castShadow = true;
-  G.add(cor);
+  /* 白色大檐口（沿回字形一圈，中庭上方留空） */
+  [[0, D / 2 - T / 2], [0, -(D / 2 - T / 2)]].forEach(o => {
+    G.add(box(W + 1.6, 1.0, T + 0.8, MATS.white, o[0], H + 0.5, o[1]));
+  });
+  [[-(W / 2 - T / 2) - 0.2, 0], [(W / 2 - T / 2) + 0.2, 0]].forEach(o => {
+    G.add(box(T + 1.2, 1.0, id - 0.8, MATS.white, o[0], H + 0.5, o[1]));
+  });
   [[0, (D + 1) / 2], [0, -(D + 1) / 2]].forEach(o => {
     G.add(box(W + 1.0, 0.4, 0.5, MATS.whiteWarm, o[0], H + 1.15, o[1]));
   });
   [[(W + 1) / 2, 0], [-(W + 1) / 2, 0]].forEach(o => {
     G.add(box(0.5, 0.4, D + 1, MATS.whiteWarm, o[0], H + 1.15, o[1]));
   });
-  /* 屋面 */
-  G.add(box(W - 1.2, 0.3, D - 1.2, matR, 0, H + 1.0, 0));
+  /* 屋面：仅覆盖四面翼楼，中庭露天 */
+  [[0, D / 2 - T / 2], [0, -(D / 2 - T / 2)]].forEach(o => {
+    G.add(box(W - 1.2, 0.3, T - 1.2, matR, o[0], H + 1.0, o[1]));
+  });
+  [[-(W / 2 - T / 2), 0], [W / 2 - T / 2, 0]].forEach(o => {
+    G.add(box(T - 1.2, 0.3, id + 1.2, matR, o[0], H + 1.0, o[1]));
+  });
 
-  /* 台基 */
+  /* 台基（兼作中庭地坪） */
   G.add(box(W + 2.4, 1.0, D + 2.4, MATS.whiteWarm, 0, 0.5, 0));
+
+  /* 中庭景观：草坪 + 十字石径 */
+  const lawnM = new THREE.MeshStandardMaterial({ map: tex(grassTexture(), 3, 2), roughness: 1 });
+  const lawn = new THREE.Mesh(new THREE.PlaneGeometry(iw - 3.2, id - 3.2), lawnM);
+  lawn.rotation.x = -Math.PI / 2;
+  lawn.position.set(0, 1.02, 0);
+  lawn.receiveShadow = true;
+  G.add(lawn);
+  const yardPathM = new THREE.MeshStandardMaterial({ color: 0xc9c2b3, roughness: 0.95 });
+  const yp1 = new THREE.Mesh(new THREE.PlaneGeometry(iw - 1.6, 3.0), yardPathM);
+  yp1.rotation.x = -Math.PI / 2;
+  yp1.position.set(0, 1.03, 0);
+  yp1.receiveShadow = true;
+  G.add(yp1);
+  const yp2 = new THREE.Mesh(new THREE.PlaneGeometry(3.0, id - 1.6), yardPathM);
+  yp2.rotation.x = -Math.PI / 2;
+  yp2.position.set(0, 1.032, 0);
+  yp2.receiveShadow = true;
+  G.add(yp2);
+  /* 中庭四角点缀绿篱 */
+  const yardHedgeM = new THREE.MeshStandardMaterial({ color: 0x3f6631, roughness: 0.97 });
+  [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(s => {
+    const hg = box(7.5, 1.4, 4.2, yardHedgeM, s[0] * (iw / 2 - 5.8), 1.72, s[1] * (id / 2 - 4.0));
+    G.add(hg);
+  });
 
   /* 入口大台阶：11 级 */
   const stepMat = new THREE.MeshStandardMaterial({ color: 0xdcd5c6, roughness: 0.9 });
@@ -1835,7 +1881,7 @@ function makeMingde() {
   G.userData.info = {
     tag: 'ADMIN',
     title: '明德楼 · 行政楼',
-    desc: '取"大学之道，在明明德"。四层红砖立面，中央三连拱窗贯通两层，拱顶悬金色楼名。主入口朝西，正对校园中轴广场，位于求真楼南侧，与求真楼南北对齐。校长室、教务处、政教处与档案室所在地，门厅设校务公开栏与荣誉墙。',
+    desc: '取"大学之道，在明明德"。四层红砖立面，回字形布局、四面翼楼围合露天中庭，中央三连拱窗贯通两层，拱顶悬金色楼名。主入口朝西，正对校园中轴广场，位于求真楼南侧，与求真楼南北对齐。校长室、教务处、政教处与档案室所在地，门厅设校务公开栏与荣誉墙。',
     m1: '56 × 50 m', m1l: '建筑尺寸', m2: '4 层', m2l: '层数'
   };
   pickables.push(G);
@@ -5278,6 +5324,7 @@ function buildGroundAndRoads() {
 
   /* ---------- 建筑前庭铺装 ---------- */
   addGround(-102, -40, 172, 116, plazaMat, 0.113); // 宿舍区铺装场地
+  addGround(-102, 41, 172, 46, plazaMat, 0.113);   // 宿舍区南侧—思源堂北侧铺装衔接
   addGround(-136, 111, 78, 10, plazaMat, 0.115);    // 思源堂南侧前庭
   addGround(0, 146, 96, 14, plazaMat, 0.114);       // 瀚文楼前
   addGround(90, 207, 62, 14, plazaMat, 0.112);      // 明德·求真之间
@@ -5601,7 +5648,7 @@ function buildCampus() {
     scene.add(qp);
   }
 
-  /* ===== 星光楼（南北两段东西向条形楼 + 西侧连接体）===== */
+  /* ===== 星光楼（南北两段东西向条形楼 + 东侧连接体，U 形开口朝西）===== */
   const xg = new THREE.Group();
   xg.position.set(160, 0, 214);
   const xgOpt = (dx, dz, w, d) => ({
@@ -5610,8 +5657,8 @@ function buildCampus() {
   });
   xg.add(makeBuilding(xgOpt(0, -18, 74, 17)));
   xg.add(makeBuilding(xgOpt(0, 18, 74, 17)));
-  xg.add(makeBuilding(xgOpt(-27, 0, 20, 36)));
-  /* 主入口门厅（西侧连接体朝广场一侧） */
+  xg.add(makeBuilding(xgOpt(27, 0, 20, 36)));
+  /* 主入口门厅（位于 U 形开口西端，正对西侧校园广场） */
   xg.add(box(8, 0.5, 34, MATS.coping, -37.5, 4.2, 0));
   [-13, 0, 13].forEach(pz => {
     const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 4.2, 8), MATS.whiteWarm);
@@ -5621,14 +5668,14 @@ function buildCampus() {
   });
   xg.userData.info = {
     tag: 'COMPREHENSIVE', title: '星光楼 · 综合楼',
-    desc: '五层综合教学与办公体量，由南北两段东西向条形楼与西侧连接体组成：一层为艺术教室与排练厅，二层为信息技术与通用技术教室，三至五层为年级部办公与会议室。',
+    desc: '五层综合教学与办公体量，由南北两段东西向条形楼与东侧连接体围合而成，平面呈 U 形、开口朝西：一层为艺术教室与排练厅，二层为信息技术与通用技术教室，三至五层为年级部办公与会议室。',
     m1: '74 × 54 m', m1l: '建筑尺寸', m2: '5 层', m2l: '层数'
   };
   pickables.push(xg);
   scene.add(xg);
   addBlock(160, 196, 76, 20, 3);
   addBlock(160, 232, 76, 20, 3);
-  addBlock(133, 214, 22, 38, 3);
+  addBlock(187, 214, 22, 38, 3);
 
   /* ===== 明德楼 ===== */
   scene.add(makeMingde());
@@ -6084,9 +6131,9 @@ function buildCampus() {
     };
     let di = 0;
     for (let x = -184; x <= -21; x += 13.2) pushDorm(x, -100.2, di++);
-    for (let x = -184; x <= -21; x += 13.2) pushDorm(x, 20.6, di++);
-    for (let z = -94; z <= 12; z += 9.4) pushDorm(-185.6, z, di++);
-    for (let z = -94; z <= 12; z += 9.4) pushDorm(-19.2, z, di++);
+    /* 西、东两侧行道树向南延伸，围合新增的宿舍—食堂铺装衔接段 */
+    for (let z = -94; z <= 60; z += 9.4) pushDorm(-185.6, z, di++);
+    for (let z = -94; z <= 60; z += 9.4) pushDorm(-19.2, z, di++);
   }
   buildTrees();
   buildTrashBins();
