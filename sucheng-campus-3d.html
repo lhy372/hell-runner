@@ -3420,6 +3420,28 @@ function makeMain() {
   return G;
 }
 
+/* 操场跑道外围红色地面（砖红色塑胶/红土场地，带细微斑驳） */
+function apronCanvas() {
+  const N = 256;
+  const [c, x] = cv(N, N);
+  x.fillStyle = '#86391f';
+  x.fillRect(0, 0, N, N);
+  for (let i = 0; i < 900; i++) {
+    const px = Math.random() * N, py = Math.random() * N, r0 = 1 + Math.random() * 5;
+    x.fillStyle = Math.random() < 0.5
+      ? `rgba(56,20,10,${0.05 + Math.random() * 0.10})`
+      : `rgba(200,112,74,${0.04 + Math.random() * 0.08})`;
+    x.beginPath();
+    x.ellipse(px, py, r0, r0 * (0.5 + Math.random()), Math.random() * 3.14, 0, 6.3);
+    x.fill();
+  }
+  for (let y = 0; y < N; y += 16) {
+    x.fillStyle = 'rgba(0,0,0,.035)';
+    x.fillRect(0, y, N, 1.5);
+  }
+  return c;
+}
+
 /* 看台观礼楼立面：红砖 + 白框拱窗带 */
 function standFacadeCanvas() {
   const W = 1024, H = 256;
@@ -3480,10 +3502,20 @@ function makeTrack(cx, cz, L, Wd) {
   field.receiveShadow = true;
   scene.add(field);
 
+  /* 跑道外围红色地面：覆盖整个田径场地块（跑道与看台之间、弯道外侧、场区四角） */
+  const apronMat = new THREE.MeshStandardMaterial({
+    map: tex(apronCanvas(), 9, 12), roughness: 0.97, metalness: 0
+  });
+  const apron = new THREE.Mesh(new THREE.PlaneGeometry(138, 192), apronMat);
+  apron.rotation.x = -Math.PI / 2;
+  apron.position.set(cx + 7, 0.116, cz + 1);
+  apron.receiveShadow = true;
+  scene.add(apron);
+
   /* 看台：位于跑道西侧，面向东。按实景：浅色阶梯 + 红砖观礼楼（白拱窗带）+ 中央主席台与大跨钢棚 */
   const stand = new THREE.Group();
   stand.position.set(cx - Wd / 2 - 2, 0, cz);
-  const len = L * 0.36;
+  const len = 100;   /* 加长看台：左右延伸至约 100 米 */
   const brickMat = new THREE.MeshStandardMaterial({ color: 0x9c4b3b, roughness: 0.95 });
   const seatMat = new THREE.MeshStandardMaterial({ color: 0xb8b1a3, roughness: 0.93 });
   const roofMatS = new THREE.MeshStandardMaterial({ color: 0x5d666e, roughness: 0.62, metalness: 0.32 });
@@ -4177,79 +4209,170 @@ function buildTrashBins() {
 }
 
 function buildTrees() {
-  /* 教学楼附近（A–D 教学楼楼间两排、东侧马路边花坛树等）统一改用写实树；
-     其余区域继续使用低模实例树以保证性能。 */
+  /* 教学楼附近（A–D 教学楼楼间两排、东侧马路边花坛树等）使用满配写实树 */
   const southSpots = treeSpots.filter(t => t.south);
   const isNearTeach = t => !t.south && (t.r || t.planter || (t.x > -142 && t.x < -55 && t.z > 150 && t.z < 286));
   const realSpots = treeSpots.filter(isNearTeach);
   const normalSpots = treeSpots.filter(t => !t.south && !isNearTeach(t));
-  const n = normalSpots.length;
 
-  const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 1, 6);
-  trunkGeo.translate(0, 0.5, 0);
-  const crownGeo = new THREE.IcosahedronGeometry(1, 1);
+  /* 其余所有绿色树木同样统一为写实树（枝干 + 3D 叶片 + 树冠投影 + 泥土树盘）：
+     校内树用较高密度，校外远景树用低密度大叶，形态与教学楼旁写实树一致 */
   {
-    const pa = crownGeo.attributes.position;
-    for (let i = 0; i < pa.count; i++) {
-      const vx = pa.getX(i), vy = pa.getY(i), vz = pa.getZ(i);
-      const kk = 1 + Math.sin(vx * 4.7 + vy * 6.3 + vz * 3.1) * 0.11 + Math.sin(vy * 9.1) * 0.06;
-      pa.setXYZ(i, vx * kk, vy * kk, vz * kk);
+    const inCampus = t => t.x > -200 && t.x < 282 && t.z > -118 && t.z < 312;
+    const batchDefs = [
+      {
+        spots: normalSpots.filter(t => inCampus(t) && (t.t || 0) === 0),
+        seedBase: 0x51f15e, sxz: 1.07, sy: 1.10, soil: true, mixedTall: false,
+        specs: [
+          { bg: true, density: 0.64, leafScale: 1.26 },
+          { bg: true, density: 0.64, leafScale: 1.26, hue0: 0.232, hue1: 0.296, lig0: 0.14, lig1: 0.26 },
+          { bg: true, density: 0.64, leafScale: 1.24, hue0: 0.256, hue1: 0.316, lig0: 0.16, lig1: 0.29 },
+          { bg: true, density: 0.64, leafScale: 1.28, hue0: 0.225, hue1: 0.285, sat0: 0.38, sat1: 0.58 }
+        ]
+      },
+      {
+        spots: normalSpots.filter(t => inCampus(t) && t.t === 1),
+        seedBase: 0x7ac3f1, sxz: 1.02, sy: 1.06, soil: true, mixedTall: false,
+        specs: [
+          { bg: true, density: 0.56, leafScale: 1.28, hue0: 0.125, hue1: 0.175, sat0: 0.62, sat1: 0.80, lig0: 0.28, lig1: 0.42, tint: 0xb3a189, fresh: 0.06 },
+          { bg: true, density: 0.56, leafScale: 1.28, hue0: 0.145, hue1: 0.195, sat0: 0.58, sat1: 0.76, lig0: 0.24, lig1: 0.38, tint: 0xb3a189, fresh: 0.06 }
+        ]
+      },
+      {
+        spots: normalSpots.filter(t => inCampus(t) && (t.t || 0) === 2),
+        seedBase: 0x9a31c7, sxz: 0.95, sy: 1.38, soil: true, mixedTall: false,
+        specs: [
+          { bg: true, density: 0.58, leafScale: 1.22, hue0: 0.250, hue1: 0.310, lig0: 0.15, lig1: 0.27, tint: 0xa89a86 },
+          { bg: true, density: 0.58, leafScale: 1.22, hue0: 0.235, hue1: 0.295, lig0: 0.13, lig1: 0.25, tint: 0x9a8d7d }
+        ]
+      },
+      {
+        spots: normalSpots.filter(t => !inCampus(t)),
+        seedBase: 0x2c6d93, sxz: 1.05, sy: 1.10, soil: false, mixedTall: true,
+        specs: [
+          { bg: true, density: 0.24, leafScale: 1.50 },
+          { bg: true, density: 0.24, leafScale: 1.50, hue0: 0.235, hue1: 0.300, lig0: 0.14, lig1: 0.26 }
+        ]
+      }
+    ];
+    const restBlobData = [];
+    const restSoilSpots = [];
+    const bm4 = new THREE.Matrix4(), bq = new THREE.Quaternion(), be = new THREE.Euler();
+    const bp = new THREE.Vector3(), bsc = new THREE.Vector3();
+    const restLeafMat = new THREE.MeshStandardMaterial({
+      vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide
+    });
+    batchDefs.forEach((bd, bi) => {
+      if (!bd.spots.length) return;
+      const nv = bd.specs.length;
+      const vars = bd.specs.map((sp, si) => makeRealTreeVariant(bd.seedBase + si * 7919 + bi * 131, sp));
+      const groups = Array.from({ length: nv }, () => []);
+      for (let i = 0; i < bd.spots.length; i++) {
+        const t = bd.spots[i];
+        const h = Math.abs(Math.sin(t.x * 9.71 + t.z * 4.13) * 43758.5453) % 1;
+        const vi = Math.floor(h * nv) % nv;
+        const baseS = (t.s || 1) * 0.94;
+        const tall = bd.mixedTall && (t.t || 0) === 2;
+        const sx = baseS * bd.sxz * (tall ? 0.92 : 1);
+        const sy = baseS * bd.sy * (tall ? 1.34 : 1);
+        groups[vi].push({ t, rot: h * Math.PI * 2, sx, sy });
+        if (bd.soil) restSoilSpots.push({ t, sxz: sx * 1.34, sy });
+      }
+      for (let vi = 0; vi < nv; vi++) {
+        const arr = groups[vi];
+        if (!arr.length) continue;
+        const vg = vars[vi];
+        const barkMat = realBarkMat(bd.specs[vi].tint);
+        const bmMesh = new THREE.InstancedMesh(vg.branchGeo, barkMat, arr.length);
+        const lmMesh = new THREE.InstancedMesh(vg.leafGeo, restLeafMat, arr.length);
+        for (let k = 0; k < arr.length; k++) {
+          const s = arr[k];
+          bp.set(s.t.x, 0, s.t.z);
+          be.set(0, s.rot, 0);
+          bq.setFromEuler(be);
+          bsc.set(s.sx, s.sy, s.sx);
+          bm4.compose(bp, bq, bsc);
+          bmMesh.setMatrixAt(k, bm4);
+          lmMesh.setMatrixAt(k, bm4);
+          restBlobData.push(s);
+        }
+        bmMesh.instanceMatrix.needsUpdate = true;
+        lmMesh.instanceMatrix.needsUpdate = true;
+        bmMesh.castShadow = true; bmMesh.receiveShadow = true;
+        lmMesh.castShadow = false; lmMesh.receiveShadow = true;
+        bmMesh.frustumCulled = false; lmMesh.frustumCulled = false;
+        scene.add(bmMesh);
+        scene.add(lmMesh);
+      }
+    });
+    /* 树冠投影：用低模球体作为仅投影体，避免大量叶片进入阴影贴图 */
+    if (restBlobData.length) {
+      const blobGeo2 = new THREE.IcosahedronGeometry(1, 1);
+      const blobMat2 = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+      const blobs2 = new THREE.InstancedMesh(blobGeo2, blobMat2, restBlobData.length);
+      for (let i = 0; i < restBlobData.length; i++) {
+        const s = restBlobData[i];
+        bp.set(s.t.x, 5.9 * s.sy, s.t.z);
+        bsc.set(3.4 * s.sx, 2.7 * s.sy, 3.4 * s.sx);
+        bq.identity();
+        bm4.compose(bp, bq, bsc);
+        blobs2.setMatrixAt(i, bm4);
+      }
+      blobs2.instanceMatrix.needsUpdate = true;
+      blobs2.castShadow = true;
+      blobs2.receiveShadow = false;
+      blobs2.frustumCulled = false;
+      scene.add(blobs2);
     }
-    crownGeo.computeVertexNormals();
-  }
-
-  if (n > 0) {
-    const trunks = new THREE.InstancedMesh(trunkGeo, MATS.trunk, n);
-    const crowns = new THREE.InstancedMesh(crownGeo, MATS.crown, n * 2);
-    trunks.castShadow = true; trunks.receiveShadow = true;
-    crowns.castShadow = true; crowns.receiveShadow = true;
-    const m = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const e = new THREE.Euler();
-    const p = new THREE.Vector3();
-    const sc = new THREE.Vector3();
-    const col = new THREE.Color();
-    let ci = 0;
-    for (let i = 0; i < n; i++) {
-      const t = normalSpots[i];
-      const ty = t.t || 0;
-      const hgt = (ty === 2 ? rr(11.8, 14.6) : ty === 1 ? rr(8.4, 11.4) : rr(8.6, 13.4)) * t.s;
-      const trunkH = hgt * (ty === 2 ? 0.42 : 0.47);
-      const cr = hgt * (ty === 2 ? 0.27 : ty === 1 ? 0.27 : 0.285);
-      p.set(t.x, 0, t.z);
-      sc.set(1, trunkH, 1);
-      q.identity();
-      m.compose(p, q, sc);
-      trunks.setMatrixAt(i, m);
-      p.set(t.x, trunkH + cr * 0.80, t.z);
-      sc.set(cr * rr(0.9, 1.1), cr * rr(0.95, 1.15), cr * rr(0.9, 1.1));
-      e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
-      q.setFromEuler(e);
-      m.compose(p, q, sc);
-      crowns.setMatrixAt(ci, m);
-      if (ty === 1) col.setHSL(0.128 + rr(-0.010, 0.010), rr(0.66, 0.80), rr(0.45, 0.52));
-      else if (ty === 2) col.setHSL(0.270 + rr(-0.018, 0.018), rr(0.46, 0.58), rr(0.195, 0.250));
-      else col.setHSL(0.272 + rr(-0.026, 0.026), rr(0.36, 0.52), rr(0.165, 0.235));
-      col.convertSRGBToLinear();
-      crowns.setColorAt(ci, col);
-      ci++;
-      p.set(t.x + rr(-1.1, 1.1), trunkH + cr * 1.45, t.z + rr(-1.1, 1.1));
-      sc.set(cr * rr(0.55, 0.75), cr * rr(0.55, 0.8), cr * rr(0.55, 0.75));
-      e.set(rr(0, 3.14), rr(0, 6.28), rr(0, 3.14));
-      q.setFromEuler(e);
-      m.compose(p, q, sc);
-      crowns.setMatrixAt(ci, m);
-      if (ty === 1) col.setHSL(0.134 + rr(-0.010, 0.010), rr(0.68, 0.82), rr(0.48, 0.55));
-      else if (ty === 2) col.setHSL(0.276 + rr(-0.018, 0.018), rr(0.48, 0.60), rr(0.215, 0.268));
-      else col.setHSL(0.280 + rr(-0.024, 0.024), rr(0.38, 0.54), rr(0.185, 0.255));
-      col.convertSRGBToLinear();
-      crowns.setColorAt(ci, col);
-      ci++;
+    /* 校内树下泥土树盘 */
+    if (restSoilSpots.length) {
+      const [scv2, sx2] = cv(128, 128);
+      sx2.fillStyle = '#4a3828'; sx2.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 260; i++) {
+        const px = Math.random() * 128, py = Math.random() * 128;
+        const r0 = 1 + Math.random() * 5;
+        sx2.fillStyle = Math.random() < 0.55
+          ? `rgba(28,20,13,${0.12 + Math.random() * 0.25})`
+          : `rgba(126,101,74,${0.07 + Math.random() * 0.16})`;
+        sx2.beginPath();
+        sx2.ellipse(px, py, r0, r0 * (0.5 + Math.random()), Math.random() * 3.14, 0, 6.3);
+        sx2.fill();
+      }
+      const soilTex2 = baseTexture(scv2).clone();
+      soilTex2.repeat.set(1, 1);
+      soilTex2.needsUpdate = true;
+      const sgeo2 = new THREE.CircleGeometry(1, 24);
+      sgeo2.rotateX(-Math.PI / 2);
+      const sap2 = sgeo2.attributes.position;
+      for (let i = 0; i < sap2.count; i++) {
+        const vx = sap2.getX(i), vz = sap2.getZ(i);
+        if (Math.hypot(vx, vz) > 0.05) {
+          const an = Math.atan2(vz, vx);
+          const f = 1 + 0.07 * Math.sin(an * 3 + 0.8) + 0.045 * Math.sin(an * 5 + 2.2);
+          sap2.setX(i, vx * f);
+          sap2.setZ(i, vz * f);
+        }
+      }
+      sgeo2.computeVertexNormals();
+      const soilMat2 = new THREE.MeshStandardMaterial({ map: soilTex2, roughness: 1, metalness: 0 });
+      const soil2 = new THREE.InstancedMesh(sgeo2, soilMat2, restSoilSpots.length);
+      for (let i = 0; i < restSoilSpots.length; i++) {
+        const s = restSoilSpots[i];
+        const hsh = Math.abs(Math.sin(s.t.x * 7.13 + s.t.z * 3.71) * 43758.5453) % 1;
+        bp.set(s.t.x, 0.118, s.t.z);
+        be.set(0, hsh * Math.PI * 2, 0);
+        bq.setFromEuler(be);
+        bsc.set(s.sxz * (0.9 + hsh * 0.2), 1, s.sxz * (0.9 + (1 - hsh) * 0.2));
+        bm4.compose(bp, bq, bsc);
+        soil2.setMatrixAt(i, bm4);
+      }
+      soil2.instanceMatrix.needsUpdate = true;
+      soil2.castShadow = false;
+      soil2.receiveShadow = true;
+      soil2.frustumCulled = false;
+      scene.add(soil2);
     }
-    crowns.instanceMatrix.needsUpdate = true;
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-    scene.add(trunks);
-    scene.add(crowns);
+    console.log('[all realistic trees]', normalSpots.length, 'extra trees');
   }
 
   /* 教学楼附近的写实树：4 个变体 + InstancedMesh 合批 */
@@ -5895,7 +6018,7 @@ function buildCampus() {
   trackInfo.position.set(194, 1.2, -4);
   trackInfo.userData.info = {
     tag: 'SPORTS FIELD', title: '400 米标准田径场',
-    desc: '八道塑胶跑道环绕天然草坪足球场，西侧设五级看台与张拉膜顶棚，是校运会、跑操与体育课的主场地。',
+    desc: '八道塑胶跑道环绕天然草坪足球场，跑道外围为整片砖红色场地；西侧看台加长至约 100 米，设阶梯看台、红砖观礼楼、中央主席台与张拉膜顶棚，是校运会、跑操与体育课的主场地。',
     m1: '178 × 112 m', m1l: '场地尺寸', m2: '8 道', m2l: '跑道'
   };
   scene.add(trackInfo);
