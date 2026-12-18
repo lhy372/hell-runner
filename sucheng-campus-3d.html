@@ -3435,13 +3435,13 @@ function makeTeachComplex(infos) {
     addColRect(xT0 + TT, xT1 - TT, zMid - 0.08, zMid + 0.08);
   }
 
-  /* ---------- 楼间空地：靠近两栋楼各一排树（避开正门、连廊与厕所） ---------- */
+  /* ---------- 楼间空地：各退离楼体 4.8m 种一排紧凑向上的树（避开正门、连廊与厕所） ---------- */
   let heroTreePicked = false;
   for (let i = 0; i < TC.zs.length - 1; i++) {
     const za = TC.zs[i], zb = TC.zs[i + 1];
-    [za + D / 2 + 2.9, zb - D / 2 - 2.9].forEach((tz, rowIdx) => {
+    [za + D / 2 + 4.8, zb - D / 2 - 4.8].forEach((tz, rowIdx) => {
       for (let tx = TC.x - 30; tx <= TC.x + 30; tx += 4.4) {
-        if (Math.abs(tx - corrX) < 4.8) continue;
+        if (Math.abs(tx - corrX) < 8.2) continue;   /* 避让逐层连廊桥（桥宽 6.6m + 树冠半径） */
         if (Math.abs(tx - TC.x) < 3.6) continue;
         const px = tx + rr(-0.5, 0.5), pz = tz + rr(-0.4, 0.4);
         let hitToilet = false;
@@ -3450,7 +3450,8 @@ function makeTeachComplex(infos) {
           if (px > f.x0 - 1.3 && px < f.x1 + 1.3 && pz > f.z0 - 1.3 && pz < f.z1 + 1.3) { hitToilet = true; break; }
         }
         if (hitToilet) continue;
-        const spot = { x: px, z: pz, s: rr(0.82, 1.05) };
+        /* tight：向上发散的紧凑树形，枝叶不会伸进教室与廊道 */
+        const spot = { x: px, z: pz, s: rr(0.86, 1.06), tight: true };
         /* 样本树：AB 楼间、靠近 B 楼一排、最东侧靠马路的一棵（其余树暂保持原样） */
         if (!heroTreePicked && i === 0 && rowIdx === 1 && tx > TC.x + 24) {
           spot.hero = true;
@@ -3582,7 +3583,6 @@ function makeTeachComplex(infos) {
       });
     }
     const plateGeo = new THREE.PlaneGeometry(1.02, 0.367);
-    const classNames = ['初一', '初二', '初三'];
     let classSeq = 0;
 
     /* ---------- 逐层生成：楼板、吊顶、墙体、门窗、隔断、家具、班牌 ---------- */
@@ -3623,11 +3623,10 @@ function makeTeachComplex(infos) {
       /* 平面门窗表 + 班牌 */
       const roomSegsEW = aSegs.filter(s => s.t === 'room').slice().sort((a, b) => b.x1 - a.x1);
       const labelMap = new Map();
+      /* 高中班牌：一层高一(1)~(6)班、二层 7~12、三层 13~18、四层 19~24、五层 25~30，每层自东向西顺延 */
       roomSegsEW.forEach(seg => {
-        const grade = classNames[Math.floor(classSeq / 10)];
-        const num = (classSeq % 10) + 1;
-        labelMap.set(seg, grade + '(' + num + ')班');
         classSeq++;
+        labelMap.set(seg, '高一(' + classSeq + ')班');
       });
       const frontOpens = [], backOpens = [], frontWins = [], backWins = [], doorDefs = [], backDoorDefs = [], signDefs = [];
       aSegs.forEach(seg => {
@@ -4654,6 +4653,8 @@ function makeRealTreeVariant(seedVal, opts) {
   const lig0 = opts.lig0 === undefined ? 0.15 : opts.lig0;
   const lig1 = opts.lig1 === undefined ? 0.28 : opts.lig1;
   const freshProb = opts.fresh === undefined ? 0.10 : opts.fresh;
+  /* upright：枝条更向上发散、树冠更紧凑（用于紧邻教学楼的树，避免枝叶穿入教室/廊道） */
+  const upright = !!opts.upright;
   let seed = seedVal >>> 0;
   const r = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const rnd2 = (a, b) => a + r() * (b - a);
@@ -4696,7 +4697,7 @@ function makeRealTreeVariant(seedVal, opts) {
     return [a, b];
   };
 
-  const crownCenter = V(0, 5.0, 0);
+  const crownCenter = V(0, upright ? 6.1 : 5.0, 0);
   const leaves = [];
   const addLeafCluster = (p, outDir, count, spread, sMin, sMax) => {
     for (let i = 0; i < count; i++) {
@@ -4747,11 +4748,15 @@ function makeRealTreeVariant(seedVal, opts) {
         const bp = pts[pi].p, bd = pts[pi].d;
         const [ba, bb] = basis(bd);
         const phi = i * 2.39996 + rnd2(-0.60, 0.60);
-        const spread = depth === 1 ? rnd2(0.68, 1.04) : depth === 2 ? rnd2(0.62, 0.98) : rnd2(0.52, 0.90);
+        const spread = depth === 1
+          ? rnd2(upright ? 0.42 : 0.68, upright ? 0.72 : 1.04)
+          : depth === 2
+            ? rnd2(upright ? 0.40 : 0.62, upright ? 0.74 : 0.98)
+            : rnd2(upright ? 0.36 : 0.52, upright ? 0.68 : 0.90);
         const cd = bd.clone().multiplyScalar(Math.cos(spread))
           .addScaledVector(ba, Math.sin(spread) * Math.cos(phi))
           .addScaledVector(bb, Math.sin(spread) * Math.sin(phi));
-        cd.y += depth === 1 ? 0.30 : 0.26;
+        cd.y += depth === 1 ? (upright ? 0.52 : 0.30) : (upright ? 0.42 : 0.26);
         cd.normalize();
         const clen = depth === 1 ? rnd2(1.60, 2.35)
           : depth === 2 ? rnd2(0.78, 1.28) : rnd2(0.38, 0.64);
@@ -4760,17 +4765,17 @@ function makeRealTreeVariant(seedVal, opts) {
         grow(bp, cd, clen, cr0, cr0 * 0.34, depth + 1);
       }
       const lc = n => Math.max(1, Math.round(n * dens));
-      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, lc(6), 0.46, 0.23, 0.36);
-      if (depth === 3) addLeafCluster(pts[segs].p, pts[segs].d, lc(8), 0.40, 0.23, 0.37);
+      if (depth === 2) addLeafCluster(pts[segs].p, pts[segs].d, lc(6), upright ? 0.34 : 0.46, 0.23, 0.36);
+      if (depth === 3) addLeafCluster(pts[segs].p, pts[segs].d, lc(8), upright ? 0.29 : 0.40, 0.23, 0.37);
     } else if (depth === 4) {
       const lc = n => Math.max(1, Math.round(n * dens));
-      addLeafCluster(pts[1].p, pts[1].d, lc(5), 0.30, 0.22, 0.35);
-      addLeafCluster(pts[2].p, pts[2].d, lc(14), 0.40, 0.22, 0.38);
+      addLeafCluster(pts[1].p, pts[1].d, lc(5), upright ? 0.24 : 0.30, 0.22, 0.35);
+      addLeafCluster(pts[2].p, pts[2].d, lc(14), upright ? 0.30 : 0.40, 0.22, 0.38);
     }
   };
 
   /* 主干与根部 */
-  const trunkH = 3.68;
+  const trunkH = upright ? 4.35 : 3.68;
   let tp = V(0, 0, 0);
   let td = V(rnd2(-0.04, 0.04), 1, rnd2(-0.04, 0.04)).normalize();
   const trunkPts = [{ p: tp.clone(), d: td.clone() }];
@@ -4805,19 +4810,21 @@ function makeRealTreeVariant(seedVal, opts) {
     return { p: trunkPts[trunkPts.length - 1].p.clone(), d: trunkPts[trunkPts.length - 1].d };
   };
   /* 六根侧生主枝 + 一根中央主枝 */
-  const nOuter = 6;
+  const nOuter = upright ? 5 : 6;
   for (let i = 0; i < nOuter; i++) {
     const az = i / nOuter * Math.PI * 2 + rnd2(-0.32, 0.32);
-    const hy = i % 2 === 0 ? rnd2(2.0, 2.55) : rnd2(2.75, 3.35);
+    const hy = i % 2 === 0
+      ? rnd2(upright ? 2.45 : 2.0, upright ? 3.05 : 2.55)
+      : rnd2(upright ? 3.25 : 2.75, upright ? 3.95 : 3.35);
     const base = sampleTrunk(hy);
-    const spread = rnd2(0.72, 1.04);
+    const spread = upright ? rnd2(0.42, 0.68) : rnd2(0.72, 1.04);
     const dir = V(Math.sin(spread) * Math.cos(az), Math.cos(spread), Math.sin(spread) * Math.sin(az)).normalize();
-    grow(base.p, dir, rnd2(3.1, 4.0), rnd2(0.185, 0.235), rnd2(0.055, 0.075), 1);
+    grow(base.p, dir, upright ? rnd2(2.9, 3.55) : rnd2(3.1, 4.0), rnd2(0.185, 0.235), rnd2(0.055, 0.075), 1);
   }
   {
     const base = sampleTrunk(trunkH - 0.15);
     const dir = V(rnd2(-0.18, 0.18), 1, rnd2(-0.18, 0.18)).normalize();
-    grow(base.p, dir, rnd2(3.3, 4.0), 0.21, 0.06, 1);
+    grow(base.p, dir, upright ? rnd2(3.4, 4.05) : rnd2(3.3, 4.0), 0.21, 0.06, 1);
   }
 
   const branchGeo = new THREE.BufferGeometry();
@@ -4850,8 +4857,8 @@ function makeRealTreeVariant(seedVal, opts) {
     tw.setFromAxisAngle(nv, lf.twist);
     q.premultiply(tw);
     const rad = Math.hypot(lf.x, lf.z);
-    const topness = clamp((lf.y - 4.2) / 5.2, 0, 1);
-    const outer = clamp(rad / 4.8, 0, 1);
+    const topness = clamp((lf.y - (upright ? 5.2 : 4.2)) / (upright ? 5.6 : 5.2), 0, 1);
+    const outer = clamp(rad / (upright ? 3.4 : 4.8), 0, 1);
     let hue = lf.hue - outer * 0.010 + topness * 0.008;
     let sat = lf.sat;
     let lig = lf.lig + outer * 0.070 + topness * 0.055;
@@ -5150,10 +5157,14 @@ function buildTrees() {
 
   /* 教学楼附近的写实树：4 个变体 + InstancedMesh 合批 */
   if (realSpots.length) {
-    const NV = 4;
+    const NV = 4, NVT = 2;
     const variants = [];
     for (let v = 0; v < NV; v++) variants.push(makeRealTreeVariant(0x51f15e + v * 7919));
+    /* 紧邻教学楼的树使用向上发散的紧凑树形变体，避免枝叶穿入教室与廊道 */
+    const variantsT = [];
+    for (let v = 0; v < NVT; v++) variantsT.push(makeRealTreeVariant(0x51f15e + v * 7919 + 409, { upright: true }));
     const groups = Array.from({ length: NV }, () => []);
+    const groupsT = Array.from({ length: NVT }, () => []);
     const leafMatV = new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: 0.54, metalness: 0, side: THREE.DoubleSide
     });
@@ -5167,18 +5178,23 @@ function buildTrees() {
     for (let i = 0; i < realSpots.length; i++) {
       const t = realSpots[i];
       const h = Math.abs(Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1;
-      const vi = Math.floor(h * NV) % NV;
       const rot = h * Math.PI * 2;
       const isPlane = (t.t || 0) === 2;
-      const scl = (t.s || 1) * (isPlane ? 1.22 : 1.08);
-      const spot = { t, rot, scl, isPlane };
-      groups[vi].push(spot);
-      totalLeaves += variants[vi].leafCount;
+      const hs = t.hSquash || 1;
+      if (t.tight) {
+        const vi = Math.floor(h * NVT) % NVT;
+        const scl = (t.s || 1) * (isPlane ? 1.02 : 0.98);
+        groupsT[vi].push({ t, rot, scl, isPlane, hs });
+        totalLeaves += variantsT[vi].leafCount;
+      } else {
+        const vi = Math.floor(h * NV) % NV;
+        const scl = (t.s || 1) * (isPlane ? 1.22 : 1.08);
+        groups[vi].push({ t, rot, scl, isPlane, hs });
+        totalLeaves += variants[vi].leafCount;
+      }
     }
-    for (let v = 0; v < NV; v++) {
-      const arr = groups[v];
-      if (!arr.length) continue;
-      const vg = variants[v];
+    const addTreeBatch = (vg, arr) => {
+      if (!arr.length) return;
       const bm = new THREE.InstancedMesh(vg.branchGeo, barkMat, arr.length);
       const lm = new THREE.InstancedMesh(vg.leafGeo, leafMatV, arr.length);
       for (let i = 0; i < arr.length; i++) {
@@ -5186,7 +5202,7 @@ function buildTrees() {
         p.set(s.t.x, 0, s.t.z);
         e.set(0, s.rot, 0);
         q.setFromEuler(e);
-        sc.set(s.scl, s.scl, s.scl);
+        sc.set(s.scl * s.hs, s.scl, s.scl * s.hs);
         m.compose(p, q, sc);
         bm.setMatrixAt(i, m);
         lm.setMatrixAt(i, m);
@@ -5198,7 +5214,9 @@ function buildTrees() {
       bm.frustumCulled = false; lm.frustumCulled = false;
       scene.add(bm);
       scene.add(lm);
-    }
+    };
+    for (let v = 0; v < NV; v++) addTreeBatch(variants[v], groups[v]);
+    for (let v = 0; v < NVT; v++) addTreeBatch(variantsT[v], groupsT[v]);
     /* 树冠投影：用低模球体作为仅投影体，避免数万片叶子进入阴影贴图 */
     const blobGeo = new THREE.IcosahedronGeometry(1, 1);
     const blobMat = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -5206,9 +5224,16 @@ function buildTrees() {
     for (let i = 0; i < realSpots.length; i++) {
       const t = realSpots[i];
       const isPlane = (t.t || 0) === 2;
-      const scl = (t.s || 1) * (isPlane ? 1.22 : 1.08);
-      p.set(t.x, 6.0 * scl, t.z);
-      sc.set(3.5 * scl, 2.7 * scl, 3.5 * scl);
+      const hs = t.hSquash || 1;
+      if (t.tight) {
+        const scl = (t.s || 1) * (isPlane ? 1.02 : 0.98);
+        p.set(t.x, 6.5 * scl, t.z);
+        sc.set(2.3 * scl * hs, 2.9 * scl, 2.3 * scl * hs);
+      } else {
+        const scl = (t.s || 1) * (isPlane ? 1.22 : 1.08);
+        p.set(t.x, 6.0 * scl, t.z);
+        sc.set(3.5 * scl, 2.7 * scl, 3.5 * scl);
+      }
       q.identity();
       m.compose(p, q, sc);
       blobs.setMatrixAt(i, m);
@@ -7463,7 +7488,7 @@ function buildCampus() {
     { n: '正谊楼（D 楼）', d: '高三年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊沿立面通至最东端并设栏板收口，东端楼梯间设于楼内教室开间位置；每层经楼间开放连廊南接 C 楼。' },
     { n: '毓秀楼（C 楼）', d: '高二年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊通至东端并设栏板收口，东端楼梯间设于楼内教室开间位置；楼间连廊北接 D 楼、南接 B 楼。' },
     { n: '群英楼（B 楼）', d: '高一年级教学楼，五层外廊式建筑；首层开放可进入：每层 6 间教室 + 1 间教师办公室（7 开间），教室内配黑板、讲台与课桌椅；外廊通至东端并设栏板收口，东端楼梯间设于楼内教室开间位置；楼间连廊与 A、C 楼相通。' },
-    { n: '培菁楼（A 楼）', d: '初中部教学楼，五层外廊式建筑，五层全部开放可进入：每层自东向西为 3 间教室 + 1 间教师办公室（东起第 4 间）+ 3 间教室，共 30 个班级并逐班悬挂班牌；每间教室设前后双门，二至五层后门外接南向小阳台；除东端楼梯间外，办公室西侧新增一座楼梯间，两座楼梯均贯通 1~5 层；为容纳新楼梯并保证教室开间不变小，楼体向西延长至 74m。教室内配黑板、讲台与蓝色课桌椅；北接 B 楼连廊，东临校门内广场。' }
+    { n: '培菁楼（A 楼）', d: '高一年级教学楼，五层外廊式建筑，五层全部开放可进入：每层自东向西为 3 间教室 + 1 间教师办公室（东起第 4 间）+ 3 间教室，共 30 个班级（高一 1~30 班：一层 1~6 班、二层 7~12 班、三层 13~18 班、四层 19~24 班、五层 25~30 班）并逐班悬挂班牌；每间教室设前后双门，二至五层后门外接南向小阳台；除东端楼梯间外，办公室西侧新增一座楼梯间，两座楼梯均贯通 1~5 层；为容纳新楼梯并保证教室开间不变小，楼体向西延长至 74m。教室内配黑板、讲台与蓝色课桌椅；北接 B 楼连廊，东临校门内广场。' }
   ];
   makeTeachComplex(teachNames.map((t, i) => ({
     tag: 'TEACHING', title: t.n, desc: t.d,
@@ -7651,7 +7676,7 @@ function buildCampus() {
         treeData.forEach(td => {
           treeSpots.push({
             x: PX + sd.dir * td.dx, z: td.dz, s: td.s, t: 2,
-            r: true, planter: true
+            r: true, planter: true, tight: true, hSquash: 0.8
           });
         });
         planterG.userData.info = {
@@ -7712,7 +7737,7 @@ function buildCampus() {
         treeData.forEach(td => {
           treeSpots.push({
             x: PX + sd.dir * td.dx, z: td.dz, s: td.s, t: 2,
-            r: true, planter: true
+            r: true, planter: true, tight: true, hSquash: 0.8
           });
         });
         planterG.userData.info = {
