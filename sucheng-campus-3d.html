@@ -623,8 +623,8 @@
 <script type="importmap">
 {
   "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+    "three": "./three.module.js",
+    "three/addons/": "./jsm/"
   }
 }
 </script>
@@ -650,6 +650,7 @@
    ============================================================ */
 
 const CDN_LIST = [
+  './three.module.js',
   'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js',
   'https://unpkg.com/three@0.160.0/build/three.module.js',
   'https://esm.sh/three@0.160.0'
@@ -696,7 +697,7 @@ function fail(msg) {
   await loadPostModules();
   await new Promise(r => setTimeout(r, 40));
   try {
-    build();
+    await build();
   } catch (e) {
     console.error(e);
     fail('场景构建失败：' + e.message);
@@ -10506,7 +10507,8 @@ function attachSurfaceWeatherShaders() {
                float sPh = fract(uSurfTime * (2.8 + sh * 1.6) + sh * 17.3);
                vec2 sc = (vec2(fract(sh * 37.1), fract(sh * 19.7)) - 0.5) * 0.42;
                float sd = length(sf - sc);
-               sSpark = exp(-pow((sd - sPh * 0.20) / 0.035, 2.0)) * pow(1.0 - sPh, 2.4) * (0.45 + 0.55 * sWetGate);
+               float sRr = (sd - sPh * 0.20) / 0.035;
+               sSpark = exp(-sRr * sRr) * pow(max(0.0, 1.0 - sPh), 2.4) * (0.45 + 0.55 * sWetGate);
              }
            }
            diffuseColor.rgb += vec3(0.50, 0.57, 0.65) * sSpark * sUp * (1.0 - sSnowAmt) * (0.16 + 0.22 * sWetGate);`
@@ -13414,8 +13416,15 @@ function updateMiniMap() {
 }
 
 /* ================== 初始化 ================== */
-function build() {
+async function build() {
   const canvas = document.getElementById('scene');
+  const ldStage = document.querySelector('#loader .ld-s');
+  /* 分阶段让出主线程：加载进度条可逐段刷新，避免长时间白屏/卡死 */
+  const stepYield = async (pct, text) => {
+    if (ldBar) ldBar.style.width = pct + '%';
+    if (ldStage && text) ldStage.textContent = text;
+    await new Promise(r => setTimeout(r, 20));
+  };
 
   renderer = new THREE.WebGLRenderer({
     canvas, antialias: true, powerPreference: 'high-performance'
@@ -13489,13 +13498,17 @@ function build() {
 
   /* 【PBR 升级 · 改动】程序化 HDR 环境贴图 → PMREM，为所有物理材质提供环境反射与暗部补光 */
   buildHDREnvironment();
+  await stepYield(78, '正在生成环境光照');
 
   initMats();
   initGroundMats();
   initSkyStops();
   makeSky();
+  await stepYield(82, '正在铺设地面与道路');
   buildGroundAndRoads();
+  await stepYield(87, '正在搭建校园建筑');
   buildCampus();
+  await stepYield(91, '正在整理场景细节');
   buildFPColliders();
   buildSandOccluders();
   /* 【低损性能】静态盒体合批 → 实例包围球/视锥剔除 → 冻结静态矩阵（不改变任何光照与阴影外观） */
@@ -13510,6 +13523,7 @@ function build() {
   /* 【新增 · 季节与天气】初始化雨雪花瓣粒子、地表积雪/打湿着色与天气面板 */
   initWeatherFX();
   applyTime(timeT);
+  await stepYield(95, '正在预热渲染');
 
   const hv = (location.hash || '').replace('#', '');
   if (hv && SPAWNS[hv]) {
@@ -13526,31 +13540,12 @@ function build() {
      确保所有材质都绑定了阴影采样链路 */
   updateCamera(0.016);
   if (composer) { updatePostUniforms(); composer.render(); } else renderer.render(scene, camera);
-  scene.traverse(o => {
-    if (o.isMesh) {
-      const ms = Array.isArray(o.material) ? o.material : [o.material];
-      for (let i = 0; i < ms.length; i++) {
-        if (ms[i]) ms[i].needsUpdate = true;
-      }
-    }
-  });
+  await stepYield(98, '正在生成校园地图');
 
   /* 【小地图】预渲染一帧后拍摄正上方 2D 平面图，初始化左上角圆形小地图 */
   initMiniMap();
 
   animate();
-
-  /* 延迟重编译一次，确保阴影采样在贴图就绪后被正确绑定 */
-  setTimeout(() => {
-    scene.traverse(o => {
-      if (o.isMesh) {
-        const ms = Array.isArray(o.material) ? o.material : [o.material];
-        for (let i = 0; i < ms.length; i++) {
-          if (ms[i]) ms[i].needsUpdate = true;
-        }
-      }
-    });
-  }, 1400);
 }
 
 /* ================== 渲染循环 ================== */
