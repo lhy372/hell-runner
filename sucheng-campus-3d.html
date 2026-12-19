@@ -1295,14 +1295,15 @@ function setupPostFX() {
     renderPass = new POST_MODULES.RenderPass(scene, camera);
     gtaoPass = new POST_MODULES.GTAOPass(scene, camera, s.w, s.h);
     gtaoPass.updateGtaoMaterial({
-      radius: 1.3, distanceExponent: 1.0, thickness: 1.15,
-      scale: 1.35, samples: 16, distanceFallOff: 0.82, screenSpaceRadius: false
+      /* 【阴影微调 · 改动】AO 略微收敛，保留墙角层次但不再把树底/缝隙压成死黑 */
+      radius: 1.18, distanceExponent: 1.0, thickness: 1.15,
+      scale: 1.22, samples: 16, distanceFallOff: 0.82, screenSpaceRadius: false
     });
     gtaoPass.updatePdMaterial({
       lumaPhi: 10, depthPhi: 2, normalPhi: 3,
       radius: 5, radiusExponent: 1, rings: 2, samples: 16
     });
-    gtaoPass.blendIntensity = 1.0;
+    gtaoPass.blendIntensity = 0.72;
     const origOverride = gtaoPass.overrideVisibility.bind(gtaoPass);
     gtaoPass.overrideVisibility = function () {
       origOverride();
@@ -1441,7 +1442,7 @@ function dormFacadeCanvas() {
   const [ec, e] = cv(W, H);
   e.fillStyle = '#000';
   e.fillRect(0, 0, W, H);
-  const wall = '#ac5b45', wall2 = '#9d513c', joint = '#813f2e', trim = '#f5eee0';
+  const wall = '#915a4b', wall2 = '#835144', joint = '#704339', trim = '#f5eee0';
   a.fillStyle = wall;
   a.fillRect(0, 0, W, H);
   /* 砖纹（横向 0.5m≈11px，竖向 0.11m≈8px） */
@@ -1565,9 +1566,10 @@ function facadeCanvas(style) {
   e.fillRect(0, 0, W, H);
 
   const palette = {
-    brick:  { wall: '#a35541', wall2: '#964b37', joint: '#7b3a2b', trim: '#f2ebde', glass: '#26343f', pillar: true },
-    brick2: { wall: '#8c4a39', wall2: '#804333', joint: '#6a3527', trim: '#ece3d3', glass: '#242e38', pillar: false },
-    brick3: { wall: '#ac5b45', wall2: '#9d513c', joint: '#813f2e', trim: '#f5eee0', glass: '#2a3946', pillar: true },
+    /* 【红色降饱和 · 改动】建筑红砖墙统一调为更自然的暗砖红，降低饱和度保留辨识度 */
+    brick:  { wall: '#8d5446', wall2: '#7f4c40', joint: '#6b4035', trim: '#f2ebde', glass: '#26343f', pillar: true },
+    brick2: { wall: '#7b4c41', wall2: '#70453b', joint: '#5f3b32', trim: '#ece3d3', glass: '#242e38', pillar: false },
+    brick3: { wall: '#915a4b', wall2: '#835144', joint: '#704339', trim: '#f5eee0', glass: '#2a3946', pillar: true },
     cream:  { wall: '#d8ceb9', wall2: '#d0c5ae', joint: '#c3b79f', trim: '#faf5ea', glass: '#36434e', pillar: false },
     gray:   { wall: '#b7bcc1', wall2: '#aeb3b9', joint: '#a2a7ad', trim: '#eef1f3', glass: '#2f3c46', pillar: false }
   };
@@ -2115,7 +2117,7 @@ function buildCorridorMaps() {
   /* ---------- 红漆假大砖：整块平整墙面 + 暖红细砂面哑光漆 + 画上去的深色柔和分格 + 轻微色差/局部褪色/淡灰尘旧化 ---------- */
   const RB = 512;
   const [rbc, rbx] = cv(RB, RB);
-  rbx.fillStyle = '#aa4b39';
+  rbx.fillStyle = '#8f5445';   /* 【红色降饱和 · 改动】暗砖红细砂漆 */
   rbx.fillRect(0, 0, RB, RB);
   /* 可平铺的柔和斑块（跨贴图边缘无缝，避免平铺出现接缝） */
   const redBlob = (px, py, r, col, sx) => {
@@ -2139,20 +2141,20 @@ function buildCorridorMaps() {
   /* 轻微色差：偏深暖红 / 偏浅陶红 / 略冷灰红，大色块自然过渡 */
   for (let i = 0; i < 16; i++) {
     redBlob(Math.random() * RB, Math.random() * RB, 44 + Math.random() * 86,
-      'rgba(126,52,38,' + (0.05 + Math.random() * 0.055) + ')', 1 + Math.random() * 0.7);
+      'rgba(104,52,42,' + (0.05 + Math.random() * 0.055) + ')', 1 + Math.random() * 0.7);
   }
   for (let i = 0; i < 14; i++) {
     redBlob(Math.random() * RB, Math.random() * RB, 40 + Math.random() * 80,
-      'rgba(204,146,118,' + (0.045 + Math.random() * 0.05) + ')', 1 + Math.random() * 0.8);
+      'rgba(186,146,126,' + (0.045 + Math.random() * 0.05) + ')', 1 + Math.random() * 0.8);
   }
   for (let i = 0; i < 8; i++) {
     redBlob(Math.random() * RB, Math.random() * RB, 36 + Math.random() * 70,
-      'rgba(168,98,82,' + (0.04 + Math.random() * 0.045) + ')', 1 + Math.random() * 0.6);
+      'rgba(142,100,88,' + (0.04 + Math.random() * 0.045) + ')', 1 + Math.random() * 0.6);
   }
   /* 局部褪色：几处偏浅、略低饱和的日晒褪色斑 */
   for (let i = 0; i < 9; i++) {
     redBlob(Math.random() * RB, Math.random() * RB, 34 + Math.random() * 66,
-      'rgba(221,177,152,' + (0.07 + Math.random() * 0.055) + ')', 0.8 + Math.random() * 0.6);
+      'rgba(200,172,152,' + (0.07 + Math.random() * 0.055) + ')', 0.8 + Math.random() * 0.6);
   }
   /* 淡淡的灰尘旧化：灰褐色薄尘 + 轻微雨痕 */
   for (let i = 0; i < 14; i++) {
@@ -2171,8 +2173,8 @@ function buildCorridorMaps() {
   for (let i = 0; i < 17000; i++) {
     const px = Math.random() * RB, py = Math.random() * RB;
     rbx.fillStyle = Math.random() > 0.5
-      ? 'rgba(252,214,190,' + (0.02 + Math.random() * 0.05) + ')'
-      : 'rgba(64,28,20,' + (0.02 + Math.random() * 0.05) + ')';
+      ? 'rgba(236,212,194,' + (0.02 + Math.random() * 0.05) + ')'
+      : 'rgba(58,36,30,' + (0.02 + Math.random() * 0.05) + ')';
     rbx.fillRect(px, py, 1 + Math.random() * 1.2, 1 + Math.random() * 1.2);
   }
   /* 淡灰尘点 */
@@ -2191,9 +2193,9 @@ function buildCorridorMaps() {
       rbx.beginPath(); rbx.moveTo(0, p); rbx.lineTo(RB, p); rbx.stroke();
     }
   };
-  drawRedGrid('rgba(70,38,30,0.10)', 5.2, 0);       /* 柔和晕边 */
-  drawRedGrid('rgba(62,33,26,0.44)', 1.8, 0);       /* 深色细线主体 */
-  drawRedGrid('rgba(238,198,174,0.03)', 1.0, 2.0);  /* 极淡的手绘亮边 */
+  drawRedGrid('rgba(64,42,36,0.10)', 5.2, 0);       /* 柔和晕边 */
+  drawRedGrid('rgba(58,38,33,0.44)', 1.8, 0);       /* 深色细线主体 */
+  drawRedGrid('rgba(226,204,190,0.03)', 1.0, 2.0);  /* 极淡的手绘亮边 */
   /* 红漆法线：细腻微弱砂粒，无格线凹槽（分格线只是漆面画线，不做深槽） */
   const RS = 256;
   const rH = new Float32Array(RS * RS);
@@ -2428,8 +2430,8 @@ function makeCorridorMat(kind) {
 function initMats() {
   MATS.white = new PhysicalMat({ color: 0xf1e9db, roughness: 0.86 });
   MATS.whiteWarm = new PhysicalMat({ color: 0xe4d9c3, roughness: 0.9 });
-  MATS.brick = new PhysicalMat({ color: 0x9d4030, roughness: 0.95 });
-  MATS.brickLight = new PhysicalMat({ color: 0xb0563c, roughness: 0.95 });
+  MATS.brick = new PhysicalMat({ color: 0x85493c, roughness: 0.95 });
+  MATS.brickLight = new PhysicalMat({ color: 0x9a5b48, roughness: 0.95 });
   MATS.coping = new PhysicalMat({ color: 0xcfc7b6, roughness: 0.92 });
   MATS.roofTile = roofMaterial(0x414b48);
   MATS.roofDark = roofMaterial(0x3c4642);
@@ -2440,7 +2442,7 @@ function initMats() {
   MATS.rail = new PhysicalMat({ color: 0x363c42, roughness: 0.55, metalness: 0.55 });
   MATS.gold = new PhysicalMat({ color: 0xc9a253, roughness: 0.32, metalness: 0.9 });
   MATS.glaze = new PhysicalMat({ color: 0x3f6a52, roughness: 0.46, metalness: 0.16 });
-  MATS.gateBrick = new PhysicalMat({ color: 0x8a4736, roughness: 0.96 });
+  MATS.gateBrick = new PhysicalMat({ color: 0x7a4d42, roughness: 0.96 });
   MATS.glazeDark = new PhysicalMat({ color: 0x30523f, roughness: 0.5, metalness: 0.14 });
   MATS.trunk = new PhysicalMat({ color: 0x5a4433, roughness: 1 });
   MATS.crown = new PhysicalMat({ color: 0xffffff, roughness: 0.94, flatShading: true });
@@ -2687,7 +2689,7 @@ function makeGate(gz) {
   const bayW = WING_LEN / N_BAYS;
 
   const brick = MATS.gateBrick;
-  const brick2 = new PhysicalMat({ color: 0x7c3f30, roughness: 0.95 });
+  const brick2 = new PhysicalMat({ color: 0x6d463c, roughness: 0.95 });
   const stone = MATS.whiteWarm;
   const white = MATS.white;
   const steel = new PhysicalMat({ color: 0xc7ced4, roughness: 0.32, metalness: 0.72 });
@@ -2885,7 +2887,7 @@ function mingdeFrontCanvas() {
   e.fillRect(0, 0, W, H);
 
   /* ---- 红砖墙 ---- */
-  const wall = '#98503d', wall2 = '#8c4734', joint = '#70362a';
+  const wall = '#86564a', wall2 = '#7a4d41', joint = '#653f36';
   a.fillStyle = wall;
   a.fillRect(0, 0, W, H);
   const bh = 5, bw = 15;
@@ -3084,7 +3086,7 @@ function makeMingde() {
   addWing(T, H, id, [matNS, matInS, matR, matR, matInS, matInS], W / 2 - T / 2, H / 2, 0);
 
   /* 正面竖向壁柱：增强立体感 */
-  const pilMat = new PhysicalMat({ color: 0x92493a, roughness: 0.95 });
+  const pilMat = new PhysicalMat({ color: 0x7d4f43, roughness: 0.95 });
   [-11.5, -4.8, 4.8, 11.5].forEach(px => {
     G.add(box(0.75, H - 1.4, 0.42, pilMat, px, (H - 1.4) / 2 + 0.7, D / 2 + 0.2));
     G.add(box(0.9, 0.26, 0.55, MATS.whiteWarm, px, H - 0.8, D / 2 + 0.24));
@@ -3184,7 +3186,7 @@ function qiuzhenFrontCanvas() {
   e.fillRect(0, 0, W, H);
 
   /* ---- 红砖墙底 ---- */
-  const wall = '#ad5b46', wall2 = '#9f5240', joint = '#7f3b2d';
+  const wall = '#925b4d', wall2 = '#855244', joint = '#6f4439';
   a.fillStyle = wall;
   a.fillRect(0, 0, W, H);
   const bh = 5, bw = 15;
@@ -3259,7 +3261,7 @@ function qiuzhenFrontCanvas() {
         a.fillRect(dx, dy, dw, dh);
         a.fillStyle = '#5f6f79';
         a.fillRect(dx + 4, dy + 4, dw - 8, dh * 0.52);
-        a.fillStyle = '#b04a3a';
+        a.fillStyle = '#955b4d';
         a.fillRect(dx + dw / 2 - 1, dy, 2, dh);
       };
       const cw = 64, ch = 26, dw = 40, dh = 42;
@@ -3288,9 +3290,9 @@ function qiuzhenFrontCanvas() {
   /* 竖向砖壁柱（开间之间） */
   [431.8, 646.6, 861.4, 1076.2].forEach(px => {
     const g = a.createLinearGradient(px, 0, px + 28, 0);
-    g.addColorStop(0, '#8d4434');
-    g.addColorStop(0.35, '#b6624d');
-    g.addColorStop(1, '#894232');
+    g.addColorStop(0, '#7b4d41');
+    g.addColorStop(0.35, '#9b6b5b');
+    g.addColorStop(1, '#77493d');
     a.fillStyle = g;
     a.fillRect(px, 20, 28, 386);
     a.fillStyle = 'rgba(0,0,0,.18)';
@@ -3361,7 +3363,7 @@ function qiuzhenFrontCanvas() {
       a.fillStyle = '#33546b';
       a.fillRect(cx0 - 56, bottom - 60, 50, 54);
       a.fillRect(cx0 + 6, bottom - 60, 50, 54);
-      a.fillStyle = '#a9382b';
+      a.fillStyle = '#8e5044';
       a.fillRect(cx0 - 22, bottom - 58, 5, 50);
       a.fillRect(cx0 + 17, bottom - 58, 5, 50);
     }
@@ -3422,7 +3424,7 @@ function qiuzhenTowerCanvas() {
   e.fillStyle = '#000';
   e.fillRect(0, 0, W, H);
 
-  const wall = '#ad5b46', wall2 = '#9f5240', joint = '#7f3b2d';
+  const wall = '#925b4d', wall2 = '#855244', joint = '#6f4439';
   a.fillStyle = wall;
   a.fillRect(0, 0, W, H);
   const bh = 5, bw = 15;
@@ -6537,8 +6539,9 @@ function buildTrees() {
         }
         bmMesh.instanceMatrix.needsUpdate = true;
         lmMesh.instanceMatrix.needsUpdate = true;
-        bmMesh.castShadow = true; bmMesh.receiveShadow = true;
-        lmMesh.castShadow = false; lmMesh.receiveShadow = true;
+        /* 【树底阴影修正】树干/枝叶不接收实时阴影（避免树干根部脏黑），仅枝干投下轻淡阴影；叶片不投影 */
+        bmMesh.castShadow = true; bmMesh.receiveShadow = false;
+        lmMesh.castShadow = false; lmMesh.receiveShadow = false;
         bmMesh.frustumCulled = false; lmMesh.frustumCulled = false;
         foliageMeshes.push(lmMesh);
         scene.add(bmMesh);
@@ -6558,11 +6561,8 @@ function buildTrees() {
         bm4.compose(bp, bq, bsc);
         blobs2.setMatrixAt(i, bm4);
       }
-      blobs2.instanceMatrix.needsUpdate = true;
-      blobs2.castShadow = true;
-      blobs2.receiveShadow = false;
-      blobs2.frustumCulled = false;
-      scene.add(blobs2);
+      /* 【树底阴影修正 · 改动】不再用低模球体投射整块黑影，避免树底地面出现大块黑色斑块 */
+      blobs2.visible = false;
     }
     /* 校内树下泥土树盘 */
     if (restSoilSpots.length) {
@@ -6608,7 +6608,7 @@ function buildTrees() {
       }
       soil2.instanceMatrix.needsUpdate = true;
       soil2.castShadow = false;
-      soil2.receiveShadow = true;
+      soil2.receiveShadow = false;
       soil2.frustumCulled = false;
       scene.add(soil2);
     }
@@ -6667,8 +6667,9 @@ function buildTrees() {
       }
       bm.instanceMatrix.needsUpdate = true;
       lm.instanceMatrix.needsUpdate = true;
-      bm.castShadow = true; bm.receiveShadow = true;
-      lm.castShadow = false; lm.receiveShadow = true;
+      /* 【树底阴影修正】树木不接收实时阴影，避免树干/枝叶被自身阴影压黑 */
+      bm.castShadow = true; bm.receiveShadow = false;
+      lm.castShadow = false; lm.receiveShadow = false;
       bm.frustumCulled = false; lm.frustumCulled = false;
       foliageMeshes.push(lm);
       scene.add(bm);
@@ -6697,11 +6698,8 @@ function buildTrees() {
       m.compose(p, q, sc);
       blobs.setMatrixAt(i, m);
     }
-    blobs.instanceMatrix.needsUpdate = true;
-    blobs.castShadow = true;
-    blobs.receiveShadow = false;
-    blobs.frustumCulled = false;
-    scene.add(blobs);
+    /* 【树底阴影修正 · 改动】取消树冠球体投影，改用枝干柔和投影 + 环境光抬升，避免树底黑斑 */
+    blobs.visible = false;
 
     /* 树下泥土树池（花坛内已有种植土的除外） */
     const soilSpots = realSpots.filter(t => {
@@ -6760,7 +6758,7 @@ function buildTrees() {
       }
       soil.instanceMatrix.needsUpdate = true;
       soil.castShadow = false;
-      soil.receiveShadow = true;
+      soil.receiveShadow = false;
       soil.frustumCulled = false;
       scene.add(soil);
     }
@@ -6824,8 +6822,9 @@ function buildTrees() {
         }
         bm.instanceMatrix.needsUpdate = true;
         lm.instanceMatrix.needsUpdate = true;
-        bm.castShadow = true; bm.receiveShadow = true;
-        lm.castShadow = false; lm.receiveShadow = true;
+        /* 【树底阴影修正】南侧行道树同样不接收自身阴影，避免根部脏黑 */
+        bm.castShadow = true; bm.receiveShadow = false;
+        lm.castShadow = false; lm.receiveShadow = false;
         bm.frustumCulled = false; lm.frustumCulled = false;
         foliageMeshes.push(lm);
         scene.add(bm);
@@ -6845,9 +6844,8 @@ function buildTrees() {
       sm.compose(sp, sq, ssc);
       sblobs.setMatrixAt(i, sm);
     }
-    sblobs.instanceMatrix.needsUpdate = true;
-    sblobs.castShadow = true; sblobs.receiveShadow = false; sblobs.frustumCulled = false;
-    scene.add(sblobs);
+    /* 【树底阴影修正 · 改动】南侧行道树取消球体黑斑投影 */
+    sblobs.visible = false;
     console.log('[south trees]', southSpots.length, 'leaves', sLeaves, 'species', specs.length);
   }
 }
@@ -7557,17 +7555,18 @@ function applyTime(t) {
   /* 【低损性能 · 静态阴影缓存】阴影分辨率/范围/软硬完全不变，但只在时间/太阳方向变化时重绘阴影贴图 */
   if (renderer) renderer.shadowMap.needsUpdate = true;
   sun.color.copy(_c1.copy(a.sunC).lerp(b.sunC, f));
-  sun.intensity = lerp(a.sunI, b.sunI) * 1.18;
+  /* 【阴影微调 · 改动】略降太阳直射、抬高环境填充，让阴影呈自然浅灰而不是死黑 */
+  sun.intensity = lerp(a.sunI, b.sunI) * 1.10;
 
   const sDir = new THREE.Vector3(sx, sy, sz).normalize();
   skyMat.uniforms.sunDir.value.copy(sDir);
   skyMat.uniforms.sunColor.value.copy(_c1.copy(a.sunC).lerp(b.sunC, f));
   skyMat.uniforms.sunPower.value = clamp(lerp(a.sunI, b.sunI) * 1.06 / 2.8, 0, 1.2);
 
-  hemi.intensity = lerp(a.hemiI, b.hemiI) * 1.02;
+  hemi.intensity = lerp(a.hemiI, b.hemiI) * 1.10;
   hemi.color.copy(_c1.copy(a.hemiSC).lerp(b.hemiSC, f));
   hemi.groundColor.copy(_c2.copy(a.hemiGC).lerp(b.hemiGC, f));
-  ambient.intensity = lerp(a.amb, b.amb) * 0.72;
+  ambient.intensity = lerp(a.amb, b.amb) * 0.86;
 
   scene.fog.color.copy(_c1.copy(a.fogC).lerp(b.fogC, f));
   /* 【PBR 升级 · 改动】空气透视雾随昼夜变化（夜间/清晨更浓），相机曝光 + ACES 输出 */
@@ -7915,9 +7914,9 @@ function updateCorridorAtmosphere(delta) {
   if (bloomPass) bloomPass.strength = B.bloomS * (1 - 0.3 * f);
   /* 走廊内加强近距 AO：柱脚、墙角、门窗洞口缝隙自然变暗 */
   if (gtaoPass) {
-    gtaoPass.gtaoMaterial.uniforms.radius.value = 1.3 - 0.45 * f;
-    gtaoPass.gtaoMaterial.uniforms.scale.value = 1.35 + 0.28 * f;
-    gtaoPass.blendIntensity = 1.0 + 0.14 * f;
+    gtaoPass.gtaoMaterial.uniforms.radius.value = 1.18 - 0.34 * f;
+    gtaoPass.gtaoMaterial.uniforms.scale.value = 1.22 + 0.22 * f;
+    gtaoPass.blendIntensity = 0.72 + 0.10 * f;
   }
 }
 
@@ -9326,7 +9325,7 @@ function buildCampus() {
         planterG.add(box(0.42, 0.62, PD, curbM, PX - PW / 2, 0.31 + gy, pz));
         planterG.add(box(0.42, 0.62, PD, curbM, PX + PW / 2, 0.31 + gy, pz));
         /* 种植土 */
-        planterG.add(box(PW - 0.8, 0.18, PD - 0.8, soilM, PX, 0.5 + gy, pz));
+        const soilBox = box(PW - 0.8, 0.18, PD - 0.8, soilM, PX, 0.5 + gy, pz); soilBox.receiveShadow = false; planterG.add(soilBox);
         /* 灌木丛（沿花坛两侧，镜像布置） */
         for (let k = 0; k < 6; k++) {
           const bd = bushData[k];
@@ -9335,7 +9334,7 @@ function buildCampus() {
           const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(k % 2));
           bush.scale.set(bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
           bush.position.set(bx, gy + 0.5 + bd.bs * 0.72, bd.dz);
-          bush.castShadow = false; bush.receiveShadow = true;
+          bush.castShadow = false; bush.receiveShadow = false;
           foliageMeshes.push(bush);
           planterG.add(bush);
         }
@@ -9399,7 +9398,7 @@ function buildCampus() {
         planterG.add(box(PW, 0.62, 0.42, curbM, PX, 0.31 + gy, z1));
         planterG.add(box(0.42, 0.62, PD, curbM, PX - PW / 2, 0.31 + gy, pz));
         planterG.add(box(0.42, 0.62, PD, curbM, PX + PW / 2, 0.31 + gy, pz));
-        planterG.add(box(PW - 0.8, 0.18, PD - 0.8, soilM, PX, 0.5 + gy, pz));
+        const soilBox = box(PW - 0.8, 0.18, PD - 0.8, soilM, PX, 0.5 + gy, pz); soilBox.receiveShadow = false; planterG.add(soilBox);
         for (let k = 0; k < nBush; k++) {
           const bd = bushData[k];
           const bx = PX + sd.dir * bd.dx;
@@ -9407,7 +9406,7 @@ function buildCampus() {
           const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(k % 2));
           bush.scale.set(bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
           bush.position.set(bx, gy + 0.5 + bd.bs * 0.72, bd.dz);
-          bush.castShadow = false; bush.receiveShadow = true;
+          bush.castShadow = false; bush.receiveShadow = false;
           foliageMeshes.push(bush);
           planterG.add(bush);
         }
@@ -9510,7 +9509,7 @@ function buildCampus() {
       bush.position.set(x + rr(-0.4, 0.4), hh * 0.72, 310.4 + rr(-0.35, 0.35));
       bush.rotation.y = rr(0, 3.14);
       bush.castShadow = true;
-      bush.receiveShadow = true;
+      bush.receiveShadow = false;
       hedgeG.add(bush);
     }
     scene.add(hedgeG);
@@ -9665,7 +9664,7 @@ function buildCampus() {
       planterG.add(box(PW, 0.58, 0.42, curbM, PX, 0.29, PZ + PD / 2));
       planterG.add(box(0.42, 0.58, PD, curbM, PX - PW / 2, 0.29, PZ));
       planterG.add(box(0.42, 0.58, PD, curbM, PX + PW / 2, 0.29, PZ));
-      planterG.add(box(PW - 0.8, 0.16, PD - 0.8, soilM, PX, 0.42, PZ));
+      const soilBox = box(PW - 0.8, 0.16, PD - 0.8, soilM, PX, 0.42, PZ); soilBox.receiveShadow = false; planterG.add(soilBox);
       /* 灌木丛：沿花坛南北两侧成排 */
       let nb = 0;
       const nBush = Math.floor((PW - 4.4) / 4.2) + 1;
@@ -9679,7 +9678,7 @@ function buildCampus() {
           const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(idx % 2));
           bush.scale.set(bs * 1.45, bs * 1.1, bs * 1.45);
           bush.position.set(bx + rr(-0.35, 0.35), 0.48 + bs * 0.72, PZ + sd * (PD / 2 - 1.9) + rr(-0.35, 0.35));
-          bush.castShadow = false; bush.receiveShadow = true;
+          bush.castShadow = false; bush.receiveShadow = false;
           foliageMeshes.push(bush);
           planterG.add(bush);
           nb++;
@@ -9804,8 +9803,9 @@ function build() {
   sun.shadow.camera.near = 40;
   sun.shadow.camera.far = 1700;
   sun.shadow.bias = -0.00015;
-  sun.shadow.normalBias = 0.042;
-  sun.shadow.radius = 3.5;
+  /* 【阴影微调 · 改动】柔化阴影边缘并略增法线偏移，减少树底和墙角黑斑/自阴影瑕疵 */
+  sun.shadow.normalBias = 0.050;
+  sun.shadow.radius = 4.2;
   sun.shadow.camera.updateProjectionMatrix();
   sun.target.position.set(40, 0, 95);
   scene.add(sun);
