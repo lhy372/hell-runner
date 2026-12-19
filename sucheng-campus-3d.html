@@ -885,6 +885,11 @@ let puddleMesh = null, puddleMat = null;
 const audioSys = { ctx: null, master: null, comp: null, noiseBuf: null, layers: {}, muted: false, started: false };
 const treeLeafMeshes = [];
 let leafVisibleState = null;
+/* 【GPU 叶簇优化】树记录：所有树的叶片面片最终按空间分块合批为 GPU 实例化公告板；
+   灌木卡片缓存按空间分块实例化；所有逐叶摆动/卷曲/季节色完全由着色器计算 */
+const treeCardRecords = [];
+const bushCardQueues = [[], []];
+const LEAF_CHUNK_SIZE = 126;
 const grassMats = [];
 const grassBaseMap = new WeakMap();
 const weatherFX = {};
@@ -1421,19 +1426,27 @@ let _leafSprigCanvas = null;
 let _leafSprigTex = null;
 function leafSprigTexture() {
   if (_leafSprigTex) return _leafSprigTex;
-  const S = 256;
+  const S = 512;
   const [c, x] = cv(S, S);
   x.clearRect(0, 0, S, S);
+  /* 2× 超采样绘制：保持原有叶簇构图与叶形，仅提升分辨率与叶脉清晰度（不改变叶片数量/密度） */
+  x.save();
+  x.scale(2, 2);
   function drawLeaf(cx, cy, ang, len, wid, shade) {
     x.save();
     x.translate(cx, cy);
     x.rotate(ang);
     const grad = x.createLinearGradient(0, 0, len, 0);
-    const a = Math.round(198 * shade), b = Math.round(214 * shade), d = Math.round(188 * shade);
-    const a2 = Math.round(245 * shade), b2 = Math.round(250 * shade), d2 = Math.round(232 * shade);
+    const a = Math.round(202 * shade), b = Math.round(216 * shade), d = Math.round(190 * shade);
+    const a2 = Math.round(246 * shade), b2 = Math.round(250 * shade), d2 = Math.round(230 * shade);
     grad.addColorStop(0, 'rgb(' + a + ',' + b + ',' + d + ')');
     grad.addColorStop(0.5, 'rgb(' + a2 + ',' + b2 + ',' + d2 + ')');
-    grad.addColorStop(1, 'rgb(' + Math.round(214 * shade) + ',' + Math.round(232 * shade) + ',' + Math.round(200 * shade) + ')');
+    grad.addColorStop(1, 'rgb(' + Math.round(216 * shade) + ',' + Math.round(232 * shade) + ',' + Math.round(202 * shade) + ')');
+    /* 叶面半侧轻阴影（细小明暗过渡，保持叶片有体积感而非平涂） */
+    const edge = x.createLinearGradient(0, -wid, 0, wid);
+    edge.addColorStop(0, 'rgba(255,255,255,0.10)');
+    edge.addColorStop(0.5, 'rgba(255,255,255,0)');
+    edge.addColorStop(1, 'rgba(64,82,52,0.14)');
     x.fillStyle = grad;
     x.beginPath();
     x.moveTo(0, 0);
@@ -1441,14 +1454,34 @@ function leafSprigTexture() {
     x.bezierCurveTo(len * 0.72, wid * 0.82, len * 0.24, wid, 0, 0);
     x.closePath();
     x.fill();
-    x.strokeStyle = 'rgba(118,136,104,0.55)';
-    x.lineWidth = 1.5;
-    x.beginPath(); x.moveTo(len * 0.04, 0); x.lineTo(len * 0.94, 0); x.stroke();
-    x.lineWidth = 0.8;
+    x.fillStyle = edge;
+    x.fill();
+    /* 主脉 + 侧脉（更细的叶脉层次） */
+    x.strokeStyle = 'rgba(108,128,94,0.58)';
+    x.lineWidth = 1.45;
+    x.beginPath(); x.moveTo(len * 0.03, 0); x.quadraticCurveTo(len * 0.5, -wid * 0.06, len * 0.95, 0); x.stroke();
+    x.strokeStyle = 'rgba(116,134,102,0.42)';
+    x.lineWidth = 0.72;
+    for (let k = 1; k <= 4; k++) {
+      const t = k / 5.0;
+      const vl = wid * 0.62 * (1 - t * 0.62);
+      x.beginPath();
+      x.moveTo(len * t, 0);
+      x.quadraticCurveTo(len * (t + 0.045), -vl * 0.45, len * (t + 0.13), -vl);
+      x.stroke();
+      x.beginPath();
+      x.moveTo(len * t, 0);
+      x.quadraticCurveTo(len * (t + 0.045), vl * 0.45, len * (t + 0.13), vl);
+      x.stroke();
+    }
+    /* 侧脉细分枝（仅在叶片中段，保持远看干净、近看有细节） */
+    x.strokeStyle = 'rgba(120,138,106,0.26)';
+    x.lineWidth = 0.48;
     for (let k = 1; k <= 3; k++) {
-      const t = k / 4.3;
-      x.beginPath(); x.moveTo(len * t, 0); x.lineTo(len * (t + 0.16), -wid * 0.56 * (1 - t)); x.stroke();
-      x.beginPath(); x.moveTo(len * t, 0); x.lineTo(len * (t + 0.16), wid * 0.56 * (1 - t)); x.stroke();
+      const t = k / 4.6;
+      const vl = wid * 0.40 * (1 - t * 0.55);
+      x.beginPath(); x.moveTo(len * (t + 0.05), -vl * 0.55); x.lineTo(len * (t + 0.11), -vl * 1.08); x.stroke();
+      x.beginPath(); x.moveTo(len * (t + 0.05), vl * 0.55); x.lineTo(len * (t + 0.11), vl * 1.08); x.stroke();
     }
     x.restore();
   }
@@ -1464,7 +1497,7 @@ function leafSprigTexture() {
     x.lineWidth = i < 2 ? 4.2 : 3;
     x.beginPath(); x.moveTo(tw[0], tw[1]); x.quadraticCurveTo(tw[2], tw[3], tw[4], tw[5]); x.stroke();
   });
-  /* 叶片簇（约 13 片，浅色底供顶点色着色） */
+  /* 叶片簇（约 15 片，浅色底供实例色/季节着色器着色） */
   const leafDefs = [
     [72, 58, -2.62, 64, 27], [88, 66, -2.05, 60, 25], [104, 70, -1.62, 56, 24],
     [186, 56, -0.52, 66, 28], [172, 68, -0.95, 62, 26], [156, 72, -1.28, 56, 24],
@@ -1475,6 +1508,7 @@ function leafSprigTexture() {
   leafDefs.forEach((lf, i) => {
     drawLeaf(lf[0], lf[1], lf[2], lf[3], lf[4], 0.86 + ((i * 37) % 17) * 0.01);
   });
+  x.restore();
   _leafSprigTex = new THREE.CanvasTexture(c);
   _leafSprigTex.colorSpace = THREE.SRGBColorSpace;
   _leafSprigTex.anisotropy = maxAniso;
@@ -1521,13 +1555,14 @@ function bushCardMaterial(variant) {
   const mat = new THREE.MeshPhysicalMaterial({
     map: leafSprigTexture(),
     color: variant ? 0x527843 : 0x6a9454,
-    transparent: true, alphaTest: 0.34, depthWrite: true,
+    transparent: false, alphaTest: 0.34, depthWrite: true,
     side: THREE.DoubleSide, roughness: 0.62, metalness: 0.0,
     clearcoat: 0.16, clearcoatRoughness: 0.6,
     sheen: 0.4, sheenRoughness: 0.8,
     envMapIntensity: 0.8
   });
-  /* 【新增 · 季节风摆】灌木面片随风向产生方向性扰动（台风时低矮植被明显抖动） */
+  /* 【新增 · 季节风摆】灌木面片随风向产生方向性扰动（台风时低矮植被明显抖动）；
+     实例化合批后单次绘制所有灌木，摆动仍完全在 GPU 顶点着色器中按实例位置计算 */
   const wu = getWindUniforms();
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = wu.uWindTime;
@@ -1542,7 +1577,11 @@ function bushCardMaterial(variant) {
        {
          float bHgt = clamp((transformed.y + 0.4) / 1.6, 0.0, 1.3);
          float bWgt = pow(max(bHgt, 0.0), 1.35);
-         float bPh = modelMatrix[3].x * 0.37 + modelMatrix[3].z * 0.33 + transformed.x * 0.5;
+         vec2 bInst2 = modelMatrix[3].xz;
+         #ifdef USE_INSTANCING
+           bInst2 = instanceMatrix[3].xz;
+         #endif
+         float bPh = bInst2.x * 0.37 + bInst2.y * 0.33 + transformed.x * 0.5;
          float bGust = sin(uWindTime * (2.2 + uWindStrength * 1.1) + bPh) * 0.7
                      + sin(uWindTime * 5.1 + bPh * 1.9 + transformed.z * 0.9) * 0.3;
          float bBend = uWindStrength * (0.30 + 0.55 * uWindStrength);
@@ -1553,7 +1592,7 @@ function bushCardMaterial(variant) {
        }`
     );
   };
-  mat.customProgramCacheKey = () => 'bushWind' + variant;
+  mat.customProgramCacheKey = () => 'bushWind2_' + variant;
   mat.userData.variant = variant;
   mat.userData.pbrBaseEnv = 0.8;
   mat.userData.pbrMat = true;
@@ -1564,9 +1603,75 @@ function bushCardMaterial(variant) {
   return mat;
 }
 let _leafCardMatSingle = null;
+let _leafDepthMatSingle = null;
+const LEAF_QUAD_POS = [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0];
+const LEAF_QUAD_NRM = [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1];
+const LEAF_QUAD_UV = [0, 0, 1, 0, 1, 1, 0, 1];
+const LEAF_QUAD_IDX = [0, 1, 2, 0, 2, 3];
+function leafQuadGeometry(attrs, count, sphere) {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(LEAF_QUAD_POS, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(LEAF_QUAD_NRM, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(LEAF_QUAD_UV, 2));
+  g.setIndex(LEAF_QUAD_IDX);
+  for (const name in attrs) {
+    const a = attrs[name];
+    g.setAttribute(name, new THREE.InstancedBufferAttribute(a.data, a.size));
+  }
+  g.instanceCount = count;
+  if (sphere) g.boundingSphere = sphere;
+  return g;
+}
+/* 【GPU 叶簇优化】叶片公告板共享顶点变换：每片叶卡 = 一个实例化四边形（不再逐片/逐簇烘焙成独立三角面），
+   风摆、树冠相位、秋叶轻卷曲全部在 GPU 顶点着色器统一计算，CPU 仅上传一次实例数据 */
+function leafCardVertexGLSL() {
+  return `
+    vec3 wOff = aLeafRight * position.x + aLeafUp * position.y;
+    vec3 cardN = normalize( cross( aLeafRight, aLeafUp ) );
+    float wSc = max( length( aWindBasis.xy ), 0.0001 );
+    vec2 wCs = aWindBasis.xy / wSc;
+    vec3 lCorn = vec3( ( wCs.x * wOff.x - wCs.y * wOff.z ) / wSc,
+                       wOff.y / max( aWindBasis.z, 0.0001 ),
+                       ( wCs.y * wOff.x + wCs.x * wOff.z ) / wSc );
+    vec3 lV = aWindLocal + lCorn;
+    float autumnK = smoothstep(1.4, 2.2, uSeasonMode) * (1.0 - smoothstep(2.4, 3.0, uSeasonMode));
+    float swMul = 1.0 - 0.24 * autumnK;
+    float lHgt = clamp( lV.y / 8.5, 0.0, 1.5 );
+    float lWgt = pow( max( lHgt, 0.0 ), 1.45 );
+    float lPh = aWindBasis.w;
+    float lGust = sin( uWindTime * (1.5 + uWindStrength * 0.85) + lPh ) * 0.55
+                + sin( uWindTime * (3.6 + uWindStrength * 1.3) + lPh * 2.1 + lV.x * 0.35 ) * 0.28
+                + sin( uWindTime * 7.6 + lV.x * 1.3 + lV.z * 1.05 + lPh * 3.0 ) * (0.10 + 0.20 * uWindStrength);
+    float lBend = uWindStrength * (0.55 + 0.45 * uWindStrength);
+    float lAmp = lWgt * ( lGust * 0.34 + lBend * 0.52 ) * 0.62 * swMul;
+    vec3 dw = vec3( uWindDir.x * lAmp, -lWgt * lBend * 0.055 * swMul, uWindDir.y * lAmp );
+    vec3 wWind = vec3( aWindBasis.x * dw.x + aWindBasis.y * dw.z,
+                       aWindBasis.z * dw.y,
+                       -aWindBasis.y * dw.x + aWindBasis.x * dw.z );
+    float curlW = position.x * position.x * 0.55 + position.y * position.y * 0.45;
+    float curlPh = uLeafTime * 1.25 + aLeafVar.x * 6.2832 + aLeafVar.z * 3.1;
+    float curlAmt = sin( curlPh + position.y * 0.8 + lPh * 0.35 ) * 0.085 + sin( uLeafTime * 2.4 + aLeafVar.x * 12.0 ) * 0.022;
+    vec3 wCurl = cardN * ( curlAmt * autumnK * curlW );
+    wCurl += normalize( aLeafRight + vec3(1e-5) ) * ( position.x * sin( uLeafTime * 0.9 + aLeafVar.x * 9.0 ) * 0.022 * autumnK );
+    vec3 transformed = aLeafPos + wOff + wWind + wCurl;
+  `;
+}
+function leafCardAttribDecls() {
+  return `
+    attribute vec3 aLeafPos;
+    attribute vec3 aLeafRight;
+    attribute vec3 aLeafUp;
+    attribute vec3 aLeafCol;
+    attribute vec4 aLeafVar;
+    attribute vec4 aWindBasis;
+    attribute vec3 aWindLocal;
+    uniform float uWindTime, uWindStrength, uSeasonMode, uLeafTime;
+    uniform vec2 uWindDir;
+  `;
+}
 function makeLeafCardMaterial() {
-  /* 【树木优化 + 季节/天气】叶片面片材质：双面渲染、半透明边缘柔和，注入逆光透光项、
-     四季叶色（春嫩绿/夏深绿/秋金橙红/冬枯萎）、风摆弯曲（台风明显摆动）与雪粒薄覆 */
+  /* 【GPU 叶簇优化 + 季节/天气】叶片面片材质：实例化公告板 + alpha test（不进入半透明混合队列），
+     保留原有叶簇贴图/叶色/逆光透光/雪粒薄覆；四季叶色由逐卡随机 + 树偏置生成自然渐变，秋叶柔和摆动并轻微卷曲 */
   if (_leafCardMatSingle) return _leafCardMatSingle;
   const wu = getWindUniforms();
   if (!leafSunUniforms) {
@@ -1581,8 +1686,8 @@ function makeLeafCardMaterial() {
   }
   const mat = new THREE.MeshPhysicalMaterial({
     map: leafSprigTexture(),
-    transparent: true, alphaTest: 0.22, depthWrite: true,
-    side: THREE.DoubleSide, vertexColors: true,
+    transparent: false, alphaTest: 0.26, depthWrite: true,
+    side: THREE.DoubleSide,
     opacity: 1.0,
     roughness: 0.58, metalness: 0.0,
     clearcoat: 0.18, clearcoatRoughness: 0.58,
@@ -1599,50 +1704,40 @@ function makeLeafCardMaterial() {
     shader.uniforms.uWindTime = wu.uWindTime;
     shader.uniforms.uWindDir = wu.uWindDir;
     shader.uniforms.uWindStrength = wu.uWindStrength;
-    shader.vertexShader = `
+    shader.vertexShader = leafCardAttribDecls() + `
       varying vec3 vLeafWPos;
-      uniform float uWindTime, uWindStrength;
-      uniform vec2 uWindDir;
+      varying vec3 vLeafCol;
+      varying vec4 vLeafVar;
+      varying vec2 vLeafUV;
     ` + shader.vertexShader.replace(
-      '#include <begin_vertex>',
-      `#include <begin_vertex>
-       {
-         vec3 lInst = vec3(0.0);
-         #ifdef USE_INSTANCING
-           lInst = vec3(instanceMatrix[3].x, instanceMatrix[3].y, instanceMatrix[3].z);
-         #endif
-         float lHgt = clamp(transformed.y / 8.5, 0.0, 1.5);
-         float lWgt = pow(max(lHgt, 0.0), 1.45);
-         float lPh = lInst.x * 0.31 + lInst.z * 0.27;
-         float lGust = sin(uWindTime * (1.5 + uWindStrength * 0.85) + lPh) * 0.55
-                     + sin(uWindTime * (3.6 + uWindStrength * 1.3) + lPh * 2.1 + transformed.x * 0.35) * 0.28
-                     + sin(uWindTime * 7.6 + transformed.x * 1.3 + transformed.z * 1.05 + lPh * 3.0) * (0.10 + 0.20 * uWindStrength);
-         float lBend = uWindStrength * (0.55 + 0.45 * uWindStrength);
-         float lAmp = lWgt * (lGust * 0.34 + lBend * 0.52) * 0.62;
-         transformed.x += uWindDir.x * lAmp;
-         transformed.z += uWindDir.y * lAmp;
-         transformed.y -= lWgt * lBend * 0.055;
-       }`
+      '#include <beginnormal_vertex>',
+      `vec3 objectNormal = normalize( cross( aLeafRight, aLeafUp ) );
+       objectNormal = normalize( objectNormal + vec3( 0.0, 0.28, 0.0 ) );`
     ).replace(
-      '#include <project_vertex>',
-      `#include <project_vertex>
-       vec4 leafW = vec4( transformed, 1.0 );
-       #ifdef USE_INSTANCING
-         leafW = instanceMatrix * leafW;
-       #endif
-       vLeafWPos = ( modelMatrix * leafW ).xyz;`
+      '#include <begin_vertex>',
+      leafCardVertexGLSL() + `
+       vLeafWPos = transformed;
+       vLeafCol = aLeafCol;
+       vLeafVar = aLeafVar;
+       vLeafUV = uv;`
     );
     shader.fragmentShader = `
       uniform vec3 uSunDirW;
       uniform vec3 uSunCol;
       uniform float uSeasonMode, uLeafTime, uLeafSnow, uDapple;
       varying vec3 vLeafWPos;
+      varying vec3 vLeafCol;
+      varying vec4 vLeafVar;
+      varying vec2 vLeafUV;
     ` + shader.fragmentShader.replace(
       '#include <color_fragment>',
       `#include <color_fragment>
        {
-         float lHash = fract(sin(dot(floor(vLeafWPos.xz * 0.11), vec2(127.1, 311.7))) * 43758.5453);
-         float lHash2 = fract(sin(dot(vLeafWPos.xz * 0.41, vec2(269.5, 183.3))) * 43758.5453);
+         diffuseColor.rgb *= vLeafCol;
+         float lHash = vLeafVar.x;
+         float lHash2 = vLeafVar.z;
+         float lBias = vLeafVar.y;
+         float lWarm = vLeafVar.w;
          float lum = dot(diffuseColor.rgb, vec3(0.30, 0.59, 0.11));
          vec3 tint = diffuseColor.rgb;
          if (uSeasonMode < 0.5) {
@@ -1653,13 +1748,25 @@ function makeLeafCardMaterial() {
            vec3 deepG = vec3(0.075, 0.33, 0.085) * (0.50 + 0.95 * lum);
            tint = mix(diffuseColor.rgb, deepG, 0.22) * 1.03;
          } else if (uSeasonMode < 2.5) {
-           vec3 gold = vec3(0.90, 0.66, 0.16), orange = vec3(0.86, 0.44, 0.09);
-           vec3 red = vec3(0.64, 0.20, 0.07), darkr = vec3(0.38, 0.10, 0.045);
-           float m = clamp(lHash * 0.62 + lHash2 * 0.38 + (lum - 0.30) * 0.25, 0.0, 1.0);
-           vec3 sea = m < 0.34 ? mix(gold, orange, m / 0.34)
-             : (m < 0.68 ? mix(orange, red, (m - 0.34) / 0.34)
-             : mix(red, darkr, (m - 0.68) / 0.32));
-           tint = sea * (0.62 + 0.95 * lum);
+           /* 秋叶：逐叶卡随机 + 树级偏置 + 叶面细微纹理混合出 橙黄/金黄/浅棕/暗红 自然错落渐变 */
+           vec3 cGold  = vec3(0.94, 0.75, 0.19);
+           vec3 cAmber = vec3(0.92, 0.56, 0.11);
+           vec3 cOrange= vec3(0.84, 0.37, 0.075);
+           vec3 cRed   = vec3(0.64, 0.18, 0.055);
+           vec3 cDarkR = vec3(0.40, 0.09, 0.045);
+           vec3 cBrown = vec3(0.73, 0.52, 0.25);
+           float fine = 0.5 + 0.5 * sin(vLeafUV.x * 13.0 + lHash * 37.0) * sin(vLeafUV.y * 9.0 + lHash2 * 19.0);
+           float lumN = clamp((lum - 0.10) / 0.42, 0.0, 1.0);
+           float m = clamp(0.08 + lBias * 0.46 + lHash * 0.30 + fine * 0.15 + (lumN - 0.5) * 0.10 - lWarm * 0.06, 0.0, 1.0);
+           vec3 sea = mix(cGold, cAmber, smoothstep(0.0, 0.28, m));
+           sea = mix(sea, cOrange, smoothstep(0.24, 0.52, m));
+           sea = mix(sea, cRed, smoothstep(0.50, 0.78, m));
+           sea = mix(sea, cDarkR, smoothstep(0.76, 1.0, m));
+           float brownK = smoothstep(0.58, 0.92, lHash2 * 0.72 + lHash * 0.28) * 0.46;
+           sea = mix(sea, cBrown, brownK);
+           sea = mix(sea, cGold * (0.95 + 0.10 * lHash), smoothstep(0.55, 1.0, lWarm) * 0.32);
+           float bright = 0.90 + 0.20 * lHash;
+           tint = sea * (0.62 + 0.95 * lum) * bright;
          } else {
            tint = diffuseColor.rgb * vec3(0.58, 0.54, 0.46);
          }
@@ -1681,7 +1788,7 @@ function makeLeafCardMaterial() {
        }`
     );
   };
-  mat.customProgramCacheKey = () => 'leafTranslucencyWeather1';
+  mat.customProgramCacheKey = () => 'leafTranslucencyWeather2';
   mat.userData.pbrBaseEnv = 0.82;
   mat.userData.pbrMat = true;
   mat.userData.isLeaf = true;
@@ -1689,6 +1796,174 @@ function makeLeafCardMaterial() {
   foliageMats.push(mat);
   _leafCardMatSingle = mat;
   return mat;
+}
+/* 叶簇阴影深度材质：静态阴影贴图同样按叶卡实例位置/风摆变换并使用 alpha test 镂空 */
+function leafDepthMaterial() {
+  if (_leafDepthMatSingle) return _leafDepthMatSingle;
+  const wu = getWindUniforms();
+  const dm = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking,
+    map: leafSprigTexture(),
+    alphaTest: 0.26,
+    side: THREE.DoubleSide
+  });
+  dm.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = wu.uWindTime;
+    shader.uniforms.uWindDir = wu.uWindDir;
+    shader.uniforms.uWindStrength = wu.uWindStrength;
+    if (leafSunUniforms) {
+      shader.uniforms.uSeasonMode = leafSunUniforms.uSeasonMode;
+      shader.uniforms.uLeafTime = leafSunUniforms.uLeafTime;
+    }
+    shader.vertexShader = leafCardAttribDecls() + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      leafCardVertexGLSL()
+    );
+  };
+  dm.customProgramCacheKey = () => 'leafDepthWx2';
+  _leafDepthMatSingle = dm;
+  return dm;
+}
+/* 树木实例登记：树木外观完全沿用原变体，仅把叶卡记录交给 GPU 实例化公告板批量渲染 */
+function addTreeCardRecord(vg, t, rot, sx, sy) {
+  const hb = Math.abs(Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1;
+  treeCardRecords.push({
+    x: t.x, z: t.z, rot, sx, sy,
+    cos: Math.cos(rot), sin: Math.sin(rot),
+    cards: vg.cards, count: vg.leafCount, bias: hb
+  });
+}
+/* 自适应空间分块键：校园核心区细分（视锥剔除更精细），校外远景林带用大格（避免背景林浪费绘制批次） */
+function spatialChunkKey(x, z, coreCell, outerCell) {
+  if (x > -232 && x < 312 && z > -148 && z < 342) {
+    return 'c' + Math.floor((x + 232) / coreCell) + '|' + Math.floor((z + 148) / coreCell);
+  }
+  return 'o' + Math.floor((x + 1000) / outerCell) + '|' + Math.floor((z + 1000) / outerCell);
+}
+/* 将所有树的叶卡记录按空间网格分块，生成“一个分块一个 InstancedBufferGeometry”的公告板批量绘制；
+   视锥外分块被 Three 视锥剔除直接跳过，进入视野即完整绘制（无逐级简化/无闪现） */
+function buildLeafBillboardChunks() {
+  if (!treeCardRecords.length) return;
+  const leafMat = makeLeafCardMaterial();
+  const depthMat = leafDepthMaterial();
+  const chunks = new Map();
+  for (let i = 0; i < treeCardRecords.length; i++) {
+    const tr = treeCardRecords[i];
+    const key = spatialChunkKey(tr.x, tr.z, 170, 640);
+    let ch = chunks.get(key);
+    if (!ch) { ch = { trees: [], total: 0 }; chunks.set(key, ch); }
+    ch.trees.push(tr);
+    ch.total += tr.count;
+  }
+  let totalCards = 0, totalMeshes = 0;
+  chunks.forEach(ch => {
+    const n = ch.total;
+    if (!n) return;
+    const pos = new Float32Array(n * 3), rgt = new Float32Array(n * 3), upv = new Float32Array(n * 3);
+    const col = new Float32Array(n * 3), lvar = new Float32Array(n * 4), basis = new Float32Array(n * 4), loc = new Float32Array(n * 3);
+    let w = 0;
+    for (let ti = 0; ti < ch.trees.length; ti++) {
+      const tr = ch.trees[ti];
+      const cards = tr.cards;
+      const cp = cards.pos, cr = cards.right, cu = cards.up, cc = cards.col, cv = cards.var;
+      const cnt = tr.count;
+      const cos = tr.cos, sin = tr.sin, sx = tr.sx, sy = tr.sy, bx = tr.x, bz = tr.z;
+      const basisX = cos * sx, basisY = sin * sx;
+      const phase = bx * 0.31 + bz * 0.27;
+      const bias = tr.bias;
+      for (let k = 0; k < cnt; k++) {
+        const k3 = k * 3, k4 = k * 4, w3 = w * 3, w4 = w * 4;
+        const lx = cp[k3], ly = cp[k3 + 1], lz = cp[k3 + 2];
+        pos[w3] = bx + sx * (cos * lx + sin * lz);
+        pos[w3 + 1] = sy * ly;
+        pos[w3 + 2] = bz + sx * (-sin * lx + cos * lz);
+        const rx = cr[k3], ry = cr[k3 + 1], rz = cr[k3 + 2];
+        rgt[w3] = sx * (cos * rx + sin * rz);
+        rgt[w3 + 1] = sy * ry;
+        rgt[w3 + 2] = sx * (-sin * rx + cos * rz);
+        const ux = cu[k3], uy = cu[k3 + 1], uz = cu[k3 + 2];
+        upv[w3] = sx * (cos * ux + sin * uz);
+        upv[w3 + 1] = sy * uy;
+        upv[w3 + 2] = sx * (-sin * ux + cos * uz);
+        col[w3] = cc[k3]; col[w3 + 1] = cc[k3 + 1]; col[w3 + 2] = cc[k3 + 2];
+        lvar[w4] = cv[k3]; lvar[w4 + 1] = bias; lvar[w4 + 2] = cv[k3 + 1]; lvar[w4 + 3] = cv[k3 + 2];
+        basis[w4] = basisX; basis[w4 + 1] = basisY; basis[w4 + 2] = sy; basis[w4 + 3] = phase;
+        loc[w3] = lx; loc[w3 + 1] = ly; loc[w3 + 2] = lz;
+        w++;
+      }
+    }
+    /* 精确包围球（含叶卡尺寸 + 风摆/卷曲余量），避免边缘裁切与进入视野时突兀闪现 */
+    let minX = 1e9, minY = 1e9, minZ = 1e9, maxX = -1e9, maxY = -1e9, maxZ = -1e9;
+    for (let i = 0; i < n; i++) {
+      const x = pos[i * 3], y = pos[i * 3 + 1], z = pos[i * 3 + 2];
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+      if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+    }
+    const cx = (minX + maxX) * 0.5, cy = (minY + maxY) * 0.5, cz = (minZ + maxZ) * 0.5;
+    let maxD = 0, maxExt = 0;
+    for (let i = 0; i < n; i++) {
+      const i3 = i * 3;
+      const dx = pos[i3] - cx, dy = pos[i3 + 1] - cy, dz = pos[i3 + 2] - cz;
+      const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (d > maxD) maxD = d;
+      const ext = Math.sqrt(rgt[i3] * rgt[i3] + rgt[i3 + 1] * rgt[i3 + 1] + rgt[i3 + 2] * rgt[i3 + 2]
+        + upv[i3] * upv[i3] + upv[i3 + 1] * upv[i3 + 1] + upv[i3 + 2] * upv[i3 + 2]);
+      if (ext > maxExt) maxExt = ext;
+    }
+    const sphere = new THREE.Sphere(new THREE.Vector3(cx, cy, cz), maxD + maxExt + 2.4);
+    const geo = leafQuadGeometry({
+      aLeafPos: { data: pos, size: 3 },
+      aLeafRight: { data: rgt, size: 3 },
+      aLeafUp: { data: upv, size: 3 },
+      aLeafCol: { data: col, size: 3 },
+      aLeafVar: { data: lvar, size: 4 },
+      aWindBasis: { data: basis, size: 4 },
+      aWindLocal: { data: loc, size: 3 }
+    }, n, sphere);
+    const mesh = new THREE.Mesh(geo, leafMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = false;
+    mesh.frustumCulled = true;
+    mesh.customDepthMaterial = depthMat;
+    scene.add(mesh);
+    foliageMeshes.push(mesh);
+    treeLeafMeshes.push(mesh);
+    totalCards += n;
+    totalMeshes++;
+  });
+  console.log('[leaf billboards]', totalCards, 'cards in', totalMeshes, 'GPU instanced chunks');
+  treeCardRecords.length = 0;
+}
+/* 灌木卡片：原先每个灌木一个 Mesh（逐丛绘制），改为实例化合批（按空间分块后由通用分块器拆分） */
+function addBushCardInstance(variant, x, y, z, sx, sy, sz) {
+  bushCardQueues[variant & 1].push({ x, y, z, sx, sy, sz });
+}
+function buildBushCardInstances() {
+  const geo = bushCardGeometry();
+  const m4 = new THREE.Matrix4(), pv = new THREE.Vector3(), sv = new THREE.Vector3(), qv = new THREE.Quaternion();
+  for (let v = 0; v < 2; v++) {
+    const arr = bushCardQueues[v];
+    if (!arr.length) continue;
+    const mat = bushCardMaterial(v);
+    const im = new THREE.InstancedMesh(geo, mat, arr.length);
+    for (let i = 0; i < arr.length; i++) {
+      const b = arr[i];
+      pv.set(b.x, b.y, b.z);
+      sv.set(b.sx, b.sy, b.sz);
+      m4.compose(pv, qv, sv);
+      im.setMatrixAt(i, m4);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    im.castShadow = false;
+    im.receiveShadow = false;
+    im.frustumCulled = true;
+    im.userData.bushMesh = true;
+    if (im.computeBoundingSphere) im.computeBoundingSphere();
+    scene.add(im);
+    foliageMeshes.push(im);
+    arr.length = 0;
+  }
 }
 
 /* ---------- HDR 环境贴图（程序化 HDR 天空 → PMREM） ---------- */
@@ -7709,16 +7984,23 @@ function makeRealTreeVariant(seedVal, opts) {
   branchGeo.setIndex(bidx);
   branchGeo.computeBoundingSphere();
 
-  /* 【PBR 升级 · 改动】烘焙透明叶片面片：每张卡片 2 个三角（4 顶点带 UV / 法线 / 顶点色） */
-  const L = [], N = [], C = [], UV = [], IX = [];
+  /* 【GPU 叶簇优化】不再逐顶点烘焙叶片几何：每片叶卡只记录 局部中心 / 旋转后的半宽·半高向量 / 颜色 / 随机量，
+     后续按空间分块上传为 GPU 实例化公告板（顶点数不变，绘制批次与半透明混合开销大幅下降） */
+  const nLeaf = leaves.length;
+  const cards = {
+    pos: new Float32Array(nLeaf * 3),
+    right: new Float32Array(nLeaf * 3),
+    up: new Float32Array(nLeaf * 3),
+    col: new Float32Array(nLeaf * 3),
+    var: new Float32Array(nLeaf * 3)
+  };
   const Z = new THREE.Vector3(0, 0, 1);
   const q = new THREE.Quaternion();
   const tw = new THREE.Quaternion();
   const nv = new THREE.Vector3();
   const col = new THREE.Color();
-  const cornerTmp = new THREE.Vector3();
-  const nTmp = new THREE.Vector3();
-  for (let li = 0; li < leaves.length; li++) {
+  const rightTmp = new THREE.Vector3();
+  for (let li = 0; li < nLeaf; li++) {
     const lf = leaves[li];
     nv.set(lf.nx, lf.ny, lf.nz).normalize();
     q.setFromUnitVectors(Z, nv);
@@ -7736,29 +8018,22 @@ function makeRealTreeVariant(seedVal, opts) {
     col.convertSRGBToLinear();
     /* 叶片贴图本身为浅色（近白），乘顶点色后需略提亮 */
     const cr = clamp(col.r * 1.75, 0, 1.6), cg = clamp(col.g * 1.75, 0, 1.6), cb = clamp(col.b * 1.75, 0, 1.6);
-    /* 面片柔和法线：偏向树冠外侧与上方，双面受光更蓬松 */
-    nTmp.set(lf.nx, lf.ny + 0.38, lf.nz).normalize();
     const hw = lf.size * 0.5 * lf.aspect, hh = lf.size * 0.5;
-    const base = li * 4;
-    const corners = [[-hw, -hh, 0, 0], [hw, -hh, 1, 0], [hw, hh, 1, 1], [-hw, hh, 0, 1]];
-    for (let ci = 0; ci < 4; ci++) {
-      const cn = corners[ci];
-      cornerTmp.set(cn[0], cn[1], 0).applyQuaternion(q);
-      L.push(lf.x + cornerTmp.x, lf.y + cornerTmp.y, lf.z + cornerTmp.z);
-      N.push(nTmp.x, nTmp.y, nTmp.z);
-      C.push(cr, cg, cb);
-      UV.push(cn[2], cn[3]);
-    }
-    IX.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    rightTmp.set(hw, 0, 0).applyQuaternion(q);
+    const k3 = li * 3;
+    cards.pos[k3] = lf.x; cards.pos[k3 + 1] = lf.y; cards.pos[k3 + 2] = lf.z;
+    cards.right[k3] = rightTmp.x; cards.right[k3 + 1] = rightTmp.y; cards.right[k3 + 2] = rightTmp.z;
+    rightTmp.set(0, hh, 0).applyQuaternion(q);
+    cards.up[k3] = rightTmp.x; cards.up[k3 + 1] = rightTmp.y; cards.up[k3 + 2] = rightTmp.z;
+    cards.col[k3] = cr; cards.col[k3 + 1] = cg; cards.col[k3 + 2] = cb;
+    /* 逐叶卡确定随机（不改变原 seeded 随机序列）：r1 秋色主随机、r2 浅棕/亮度次随机、warm 黄叶树种偏向 */
+    const h1 = Math.sin((li + 1) * 12.9898 + seedVal * 0.0037) * 43758.5453;
+    const h2 = Math.sin((li + 1) * 78.233 + seedVal * 0.0091) * 269.51;
+    cards.var[k3] = h1 - Math.floor(h1);
+    cards.var[k3 + 1] = h2 - Math.floor(h2);
+    cards.var[k3 + 2] = clamp((0.215 - lf.hue) / 0.085, 0, 1);
   }
-  const leafGeo = new THREE.BufferGeometry();
-  leafGeo.setAttribute('position', new THREE.Float32BufferAttribute(L, 3));
-  leafGeo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
-  leafGeo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
-  leafGeo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
-  leafGeo.setIndex(IX);
-  leafGeo.computeBoundingSphere();
-  return { branchGeo, leafGeo, leafCount: leaves.length };
+  return { branchGeo, cards, leafCount: nLeaf };
 }
 
 /* ================== 校园垃圾桶（双分类：可回收 / 其他垃圾） ================== */
@@ -7986,7 +8261,6 @@ function buildTrees() {
     const restSoilSpots = [];
     const bm4 = new THREE.Matrix4(), bq = new THREE.Quaternion(), be = new THREE.Euler();
     const bp = new THREE.Vector3(), bsc = new THREE.Vector3();
-    const restLeafMat = makeLeafCardMaterial();
     batchDefs.forEach((bd, bi) => {
       if (!bd.spots.length) return;
       const nv = bd.specs.length;
@@ -8009,7 +8283,6 @@ function buildTrees() {
         const vg = vars[vi];
         const barkMat = realBarkMat(bd.specs[vi].tint);
         const bmMesh = new THREE.InstancedMesh(vg.branchGeo, barkMat, arr.length);
-        const lmMesh = new THREE.InstancedMesh(vg.leafGeo, restLeafMat, arr.length);
         for (let k = 0; k < arr.length; k++) {
           const s = arr[k];
           bp.set(s.t.x, 0, s.t.z);
@@ -8018,19 +8291,14 @@ function buildTrees() {
           bsc.set(s.sx, s.sy, s.sx);
           bm4.compose(bp, bq, bsc);
           bmMesh.setMatrixAt(k, bm4);
-          lmMesh.setMatrixAt(k, bm4);
           restBlobData.push(s);
+          addTreeCardRecord(vg, s.t, s.rot, s.sx, s.sy);
         }
         bmMesh.instanceMatrix.needsUpdate = true;
-        lmMesh.instanceMatrix.needsUpdate = true;
-        /* 【树底阴影修正】树干/枝叶不接收实时阴影（避免树干根部脏黑），仅枝干投下轻淡阴影；叶片不投影 */
+        /* 【树底阴影修正】枝干不接收实时阴影（避免树干根部脏黑）；叶片由 GPU 实例化公告板统一批量渲染 */
         bmMesh.castShadow = true; bmMesh.receiveShadow = false;
-        lmMesh.castShadow = true; lmMesh.receiveShadow = false;
-        bmMesh.frustumCulled = false; lmMesh.frustumCulled = false;
-        foliageMeshes.push(lmMesh);
-        treeLeafMeshes.push(lmMesh);
+        bmMesh.userData.branchMesh = true;
         scene.add(bmMesh);
-        scene.add(lmMesh);
       }
     });
     /* 树冠投影：用低模球体作为仅投影体，避免大量叶片进入阴影贴图 */
@@ -8145,7 +8413,6 @@ function buildTrees() {
     const addTreeBatch = (vg, arr) => {
       if (!arr.length) return;
       const bm = new THREE.InstancedMesh(vg.branchGeo, barkMat, arr.length);
-      const lm = new THREE.InstancedMesh(vg.leafGeo, leafMatV, arr.length);
       for (let i = 0; i < arr.length; i++) {
         const s = arr[i];
         p.set(s.t.x, 0, s.t.z);
@@ -8154,18 +8421,13 @@ function buildTrees() {
         sc.set(s.scl * s.hs, s.scl, s.scl * s.hs);
         m.compose(p, q, sc);
         bm.setMatrixAt(i, m);
-        lm.setMatrixAt(i, m);
+        addTreeCardRecord(vg, s.t, s.rot, sc.x, sc.y);
       }
       bm.instanceMatrix.needsUpdate = true;
-      lm.instanceMatrix.needsUpdate = true;
-      /* 树干与枝叶都正常投射阴影（阴影贴图静态缓存，无逐帧开销）；枝叶不接收自身阴影避免压黑 */
+      /* 枝干投射静态阴影；叶片由 GPU 实例化公告板统一批量渲染 */
       bm.castShadow = true; bm.receiveShadow = false;
-      lm.castShadow = true; lm.receiveShadow = false;
-      bm.frustumCulled = false; lm.frustumCulled = false;
-      foliageMeshes.push(lm);
-      treeLeafMeshes.push(lm);
+      bm.userData.branchMesh = true;
       scene.add(bm);
-      scene.add(lm);
     };
     for (let v = 0; v < NV; v++) addTreeBatch(variants[v], groups[v]);
     for (let v = 0; v < NVT; v++) addTreeBatch(variantsT[v], groupsT[v]);
@@ -8290,7 +8552,6 @@ function buildTrees() {
         sx: baseS * specs[si].sxz, sy: baseS * specs[si].sy
       });
     }
-    const sLeafMat = makeLeafCardMaterial();
     const sm = new THREE.Matrix4(), sq = new THREE.Quaternion(), se = new THREE.Euler();
     const sp = new THREE.Vector3(), ssc = new THREE.Vector3();
     let sLeaves = 0;
@@ -8301,7 +8562,6 @@ function buildTrees() {
         const vg = sVars[si * SV + vi];
         sLeaves += vg.leafCount * arr.length;
         const bm = new THREE.InstancedMesh(vg.branchGeo, realBarkMat(specs[si].tint), arr.length);
-        const lm = new THREE.InstancedMesh(vg.leafGeo, sLeafMat, arr.length);
         for (let k = 0; k < arr.length; k++) {
           const s = arr[k];
           sp.set(s.t.x, 0, s.t.z);
@@ -8310,18 +8570,13 @@ function buildTrees() {
           ssc.set(s.sx, s.sy, s.sx);
           sm.compose(sp, sq, ssc);
           bm.setMatrixAt(k, sm);
-          lm.setMatrixAt(k, sm);
+          addTreeCardRecord(vg, s.t, s.rot, s.sx, s.sy);
         }
         bm.instanceMatrix.needsUpdate = true;
-        lm.instanceMatrix.needsUpdate = true;
-        /* 【树底阴影修正】南侧行道树同样不接收自身阴影，避免根部脏黑 */
+        /* 【树底阴影修正】南侧行道树枝干不接收自身阴影，避免根部脏黑；叶片走 GPU 实例化公告板 */
         bm.castShadow = true; bm.receiveShadow = false;
-        lm.castShadow = true; lm.receiveShadow = false;
-        bm.frustumCulled = false; lm.frustumCulled = false;
-        foliageMeshes.push(lm);
-        treeLeafMeshes.push(lm);
+        bm.userData.branchMesh = true;
         scene.add(bm);
-        scene.add(lm);
       }
     }
     const sbGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -8341,6 +8596,9 @@ function buildTrees() {
     sblobs.visible = false;
     console.log('[south trees]', southSpots.length, 'leaves', sLeaves, 'species', specs.length);
   }
+  /* 全部树木登记完毕后：生成 GPU 实例化叶簇公告板分块 & 灌木实例化合批 */
+  buildBushCardInstances();
+  buildLeafBillboardChunks();
 }
 
 /* ================== 围墙 ================== */
@@ -8924,6 +9182,7 @@ function makeCity() {
   }
   inst.instanceMatrix.needsUpdate = true;
   inst.frustumCulled = false;
+  inst.userData.noChunk = true;
   scene.add(inst);
 }
 
@@ -9739,7 +9998,7 @@ let _wxSprites = null;
 function getWeatherSprites() {
   if (_wxSprites) return _wxSprites;
   const make = fn => {
-    const [c, x] = cv(64, 64);
+    const [c, x] = cv(128, 128);
     fn(x);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
@@ -9747,36 +10006,61 @@ function getWeatherSprites() {
     return t;
   };
   const petal = make(x => {
-    x.clearRect(0, 0, 64, 64);
-    x.save(); x.translate(32, 32); x.rotate(0.55);
+    x.clearRect(0, 0, 128, 128);
+    x.save(); x.translate(64, 64); x.rotate(0.55); x.scale(2, 2);
     const g = x.createLinearGradient(-20, -20, 20, 20);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.55, '#efefef'); g.addColorStop(1, '#cfcfcf');
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#f2f2f2'); g.addColorStop(1, '#cdcdcd');
     x.fillStyle = g;
     x.beginPath();
-    x.moveTo(0, -24);
-    x.bezierCurveTo(17, -16, 18, 8, 0, 23);
-    x.bezierCurveTo(-18, 8, -17, -16, 0, -24);
+    x.moveTo(0, -25);
+    x.bezierCurveTo(16, -18, 19, 4, 10, 18);
+    x.bezierCurveTo(5, 25, -5, 25, -10, 18);
+    x.bezierCurveTo(-19, 4, -16, -18, 0, -25);
     x.fill();
-    x.strokeStyle = 'rgba(140,140,140,0.45)'; x.lineWidth = 1.2;
-    x.beginPath(); x.moveTo(0, -19); x.lineTo(0, 19); x.stroke();
+    x.strokeStyle = 'rgba(136,136,136,0.42)'; x.lineWidth = 0.9;
+    x.beginPath(); x.moveTo(0, -20); x.quadraticCurveTo(2, 0, 0, 20); x.stroke();
+    for (let k = -2; k <= 2; k++) {
+      x.beginPath(); x.moveTo(0, k * 5); x.quadraticCurveTo(7, k * 5 - 2, 12, k * 5 - 5); x.stroke();
+      x.beginPath(); x.moveTo(0, k * 5); x.quadraticCurveTo(-7, k * 5 - 2, -12, k * 5 - 5); x.stroke();
+    }
+    x.fillStyle = 'rgba(255,255,255,0.35)';
+    x.beginPath(); x.ellipse(-4, -8, 5, 9, -0.3, 0, 6.3); x.fill();
     x.restore();
   });
   const leaf = make(x => {
-    x.clearRect(0, 0, 64, 64);
-    x.save(); x.translate(32, 32); x.rotate(0.35);
-    const g = x.createLinearGradient(-20, -16, 20, 16);
-    g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#e8e8e8'); g.addColorStop(1, '#c4c4c4');
+    x.clearRect(0, 0, 128, 128);
+    x.save(); x.translate(64, 64); x.rotate(0.35); x.scale(2, 2);
+    const g = x.createLinearGradient(-22, -15, 22, 15);
+    g.addColorStop(0, '#ffffff'); g.addColorStop(0.5, '#ececec'); g.addColorStop(1, '#c2c2c2');
     x.fillStyle = g;
+    /* 自然叶形：尖端略尖、基部收窄，边缘带细微起伏（非生硬椭圆纸片） */
     x.beginPath();
-    x.moveTo(-24, 0);
-    x.bezierCurveTo(-12, -19, 12, -19, 25, 0);
-    x.bezierCurveTo(12, 17, -12, 17, -24, 0);
+    x.moveTo(-25, 1.5);
+    x.bezierCurveTo(-20, -3, -17, -6.5, -13, -9.5);
+    x.bezierCurveTo(-6, -17.5, 5, -19.5, 14, -14.5);
+    x.bezierCurveTo(20, -10.5, 24, -5.5, 26, -0.5);
+    x.bezierCurveTo(22, 2.5, 20, 9, 13, 14);
+    x.bezierCurveTo(5, 18.5, -6, 17, -13, 9.5);
+    x.bezierCurveTo(-18, 6.5, -21, 3.5, -25, 1.5);
+    x.closePath();
     x.fill();
-    x.strokeStyle = 'rgba(120,120,120,0.5)'; x.lineWidth = 1.3;
-    x.beginPath(); x.moveTo(-22, 0); x.lineTo(22, 0); x.stroke();
-    for (let k = -2; k <= 2; k++) {
-      x.beginPath(); x.moveTo(k * 7, 0); x.lineTo(k * 7 + 5, -7); x.moveTo(k * 7, 0); x.lineTo(k * 7 + 5, 7); x.stroke();
+    /* 叶柄 */
+    x.strokeStyle = 'rgba(130,116,92,0.7)'; x.lineWidth = 1.6; x.lineCap = 'round';
+    x.beginPath(); x.moveTo(-25, 1.5); x.lineTo(-21, 1); x.stroke();
+    /* 主脉 + 侧脉 */
+    x.strokeStyle = 'rgba(116,118,108,0.52)'; x.lineWidth = 1.1;
+    x.beginPath(); x.moveTo(-21, 1); x.quadraticCurveTo(2, -1.2, 24, -0.5); x.stroke();
+    x.strokeStyle = 'rgba(120,122,112,0.38)'; x.lineWidth = 0.72;
+    for (let k = 0; k < 5; k++) {
+      const t = -14 + k * 7.2;
+      const hh = 12.5 - Math.abs(t + 2) * 0.36;
+      x.beginPath(); x.moveTo(t, 0); x.quadraticCurveTo(t + 2.5, -hh * 0.55, t + 7.5, -hh); x.stroke();
+      x.beginPath(); x.moveTo(t, 0); x.quadraticCurveTo(t + 2.5, hh * 0.55, t + 7.5, hh * 0.95); x.stroke();
     }
+    x.fillStyle = 'rgba(255,255,255,0.24)';
+    x.beginPath(); x.ellipse(-5, -7, 12, 4.2, -0.22, 0, 6.3); x.fill();
+    x.fillStyle = 'rgba(70,74,58,0.10)';
+    x.beginPath(); x.ellipse(5, 8, 12, 3.6, -0.2, 0, 6.3); x.fill();
     x.restore();
   });
   _wxSprites = { petal, leaf };
@@ -9805,7 +10089,8 @@ function makeGroundScatter(kind, count, sprite, palette) {
   });
   mat.userData.isWeatherFX = true; mat.userData._wxFxMat = true; mat.userData.noSurface = true;
   const inst = new THREE.InstancedMesh(geo, mat, count);
-  inst.frustumCulled = false; inst.castShadow = false; inst.receiveShadow = true;
+  inst.frustumCulled = false;
+  inst.userData.noChunk = true; inst.castShadow = false; inst.receiveShadow = true;
   inst.visible = false; inst.renderOrder = 1;
   const ctrees = treeSpots.filter(t => t.x > -196 && t.x < 278 && t.z > -112 && t.z < 306);
   const colTmp = new THREE.Color();
@@ -9856,85 +10141,155 @@ function makeGroundScatter(kind, count, sprite, palette) {
   weatherFX.root.add(inst);
   return inst;
 }
+/* 【GPU 飘落叶/花瓣】实例化公告板 + 顶点着色器完整生命周期（下落、旋转翻转、随风横向漂移、落地平缓缩小消失）；
+   CPU 每帧只更新几个 uniform，不再循环更新每片粒子的状态矩阵 */
+function fallingLeafCalcGLSL(kindVal) {
+  return `
+    uniform float uTime, uWindStrength, uAmt, uRadius, uTopH, uFallDur, uSize, uCurlK;
+    uniform vec2 uWindDir;
+    uniform vec3 uAnchor;
+    attribute vec4 aSeed;
+    attribute vec3 aTint;
+    varying vec3 vTint;
+    float fHash(float n) { return fract(sin(n * 127.1 + 3.7) * 43758.5453); }
+    mat3 fRot(vec3 r) {
+      float cx = cos(r.x), sx = sin(r.x), cy = cos(r.y), sy = sin(r.y), cz = cos(r.z), sz = sin(r.z);
+      mat3 rx = mat3(1.0, 0.0, 0.0, 0.0, cx, sx, 0.0, -sx, cx);
+      mat3 ry = mat3(cy, 0.0, -sy, 0.0, 1.0, 0.0, sy, 0.0, cy);
+      mat3 rz = mat3(cz, sz, 0.0, -sz, cz, 0.0, 0.0, 0.0, 1.0);
+      return ry * rx * rz;
+    }
+    void fallLeafCalc(out vec3 worldPos, out vec3 worldNrm) {
+      float dur = max(0.62, uFallDur / max(0.55, aSeed.z));
+      float t = fract(uTime / dur + aSeed.y);
+      float fall = clamp(t / 0.80, 0.0, 1.0);
+      float landed = smoothstep(0.78, 0.84, t);
+      float fade = 1.0 - smoothstep(0.86, 1.0, t);
+      float fAmt = step(aSeed.x, uAmt);
+      vec2 base = vec2(fHash(aSeed.y * 13.7 + 1.3), fHash(aSeed.w * 7.9 + 2.7)) * 2.0 - 1.0;
+      base *= uRadius;
+      float wstr = min(uWindStrength, 2.2);
+      float driftK = ${kindVal === 0 ? '1.7' : '0.78'};
+      float drift = fall * (1.5 + 5.2 * wstr * driftK) * (0.42 + 0.58 * fall);
+      float swPh = aSeed.y * 62.8 + aSeed.x * 17.0;
+      float swayAmp = ${kindVal === 0 ? '0.55' : '0.32'} * (0.45 + fall);
+      vec2 rel = base + uWindDir * drift
+               + vec2(sin(uTime * 1.1 + swPh), cos(uTime * 0.83 + swPh * 1.3)) * swayAmp * (1.0 - landed * 0.65);
+      rel = mod(rel + uRadius, 2.0 * uRadius) - uRadius;
+      float topY = uTopH * (0.55 + 0.45 * fHash(aSeed.w * 11.3 + 0.7));
+      float y = mix(uAnchor.y + topY, uAnchor.y + 0.03, fall);
+      y = mix(y, uAnchor.y + 0.025, landed);
+      float spinT = uTime * (0.9 + aSeed.z * 1.1) + aSeed.y * 40.0;
+      vec3 ang;
+      ang.x = mix(sin(spinT * 1.7) * 1.15 + 0.35, -1.5708, landed);
+      ang.y = aSeed.y * 6.2832 + uTime * (0.5 + aSeed.w * 0.6) + rel.x * 0.15;
+      ang.z = mix(cos(spinT * 1.3) * 0.95, 0.0, landed);
+      ang.x += sin(uTime * 3.1 + swPh) * 0.18 * wstr * fall * (1.0 - landed);
+      mat3 R = fRot(ang);
+      float sz = uSize * (0.78 + 0.5 * aSeed.w) * fade * fAmt;
+      vec3 posLocal = R * vec3(position.x, position.y, 0.0) * sz;
+      float cup = (position.x * position.x * 0.55 + position.y * position.y * 0.35) * uCurlK * sz * (1.0 - landed * 0.55);
+      posLocal += R * vec3(0.0, 0.0, cup);
+      worldPos = vec3(uAnchor.x + rel.x, y, uAnchor.z + rel.y) + posLocal;
+      worldNrm = R * vec3(0.0, 0.0, 1.0);
+      vTint = aTint;
+    }
+  `;
+}
 function makeFallingLayer(kind, count, sprite) {
   const isLeaf = kind === 'leaf';
-  const geo = new THREE.PlaneGeometry(isLeaf ? 0.24 : 0.150, isLeaf ? 0.15 : 0.125);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(LEAF_QUAD_POS, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(LEAF_QUAD_NRM, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(LEAF_QUAD_UV, 2));
+  geo.setIndex(LEAF_QUAD_IDX);
+  const seed = new Float32Array(count * 4), tint = new Float32Array(count * 3);
+  /* 落叶色调与秋季树冠统一：橙黄/金黄/浅棕/暗红错落；花瓣保持粉白渐变 */
+  const palette = isLeaf
+    ? [0xc98f2d, 0xd9a53c, 0xb96a22, 0x9c4418, 0xd7ac46, 0x8a3817, 0xa97532, 0xe0a83a, 0x7e2f15]
+    : [0xffa7c2, 0xff8fb1, 0xf4789f, 0xffc0d5, 0xffd6e2];
+  const colTmp = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    seed[i * 4] = (i + Math.random()) / count;
+    seed[i * 4 + 1] = Math.random();
+    seed[i * 4 + 2] = 0.78 + Math.random() * 0.55;
+    seed[i * 4 + 3] = Math.random();
+    colTmp.setHex(palette[(Math.random() * palette.length) | 0]);
+    tint[i * 3] = colTmp.r; tint[i * 3 + 1] = colTmp.g; tint[i * 3 + 2] = colTmp.b;
+  }
+  geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 4));
+  geo.setAttribute('aTint', new THREE.InstancedBufferAttribute(tint, 3));
+  geo.instanceCount = count;
+  const uni = {
+    uTime: { value: 0 },
+    uWindDir: { value: new THREE.Vector2(0.94, 0.34) },
+    uWindStrength: { value: 0.3 },
+    uAnchor: { value: new THREE.Vector3(0, 0.2, 0) },
+    uAmt: { value: 0.35 },
+    uRadius: { value: 27 },
+    uTopH: { value: 9 },
+    uFallDur: { value: isLeaf ? 8.6 : 9.6 },
+    uSize: { value: isLeaf ? 0.26 : 0.15 },
+    uCurlK: { value: isLeaf ? 0.55 : 0.28 }
+  };
   const mat = new THREE.MeshStandardMaterial({
-    map: sprite, transparent: false, alphaTest: 0.30, side: THREE.DoubleSide,
+    map: sprite, transparent: false, alphaTest: 0.32, side: THREE.DoubleSide,
     roughness: 0.86, metalness: 0, depthWrite: true
   });
   mat.userData.isWeatherFX = true; mat.userData._wxFxMat = true; mat.userData.noSurface = true;
-  const inst = new THREE.InstancedMesh(geo, mat, count);
-  inst.frustumCulled = false; inst.castShadow = false; inst.receiveShadow = false;
-  inst.visible = false; inst.renderOrder = 5;
-  const palette = isLeaf
-    ? [0xd99a2b, 0xcb7a1d, 0xb75618, 0x9c3c15, 0xd9ae3c, 0x8b2f16, 0xe0a638]
-    : [0xff8fb1, 0xff79a3, 0xf26592, 0xffa9c6, 0xffc6d9];
-  const colTmp = new THREE.Color();
-  const state = [];
-  for (let i = 0; i < count; i++) {
-    colTmp.setHex(palette[(Math.random() * palette.length) | 0]);
-    inst.setColorAt(i, colTmp);
-    state.push({
-      x: 0, y: 0, z: 0, vy: 0.6, sway: 0.4, spin: 1, spin2: 1,
-      rx: Math.random() * 6.28, ry: Math.random() * 6.28, rz: Math.random() * 6.28, scale: 1
-    });
-  }
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  _wxM4.makeScale(0.001, 0.001, 0.001);
-  for (let i = 0; i < count; i++) inst.setMatrixAt(i, _wxM4);
-  inst.instanceMatrix.needsUpdate = true;
-  weatherFX.root.add(inst);
-  return { inst, state, count, inited: false, kind };
+  mat.userData.uniforms = uni;
+  const kindVal = isLeaf ? 0 : 1;
+  mat.onBeforeCompile = (shader) => {
+    for (const k in uni) shader.uniforms[k] = uni[k];
+    shader.vertexShader = fallingLeafCalcGLSL(kindVal) + shader.vertexShader.replace(
+      '#include <beginnormal_vertex>',
+      `vec3 wxWP; vec3 wxWN;
+       fallLeafCalc(wxWP, wxWN);
+       vec3 objectNormal = wxWN;`
+    ).replace(
+      '#include <begin_vertex>',
+      `vec3 transformed = wxWP;`
+    );
+    shader.fragmentShader = `varying vec3 vTint;\n` + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+       diffuseColor.rgb *= vTint;`
+    );
+  };
+  mat.customProgramCacheKey = () => 'fallingLeafGPU' + kindVal;
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false;
+  mesh.visible = false; mesh.renderOrder = 5;
+  weatherFX.root.add(mesh);
+  return { inst: mesh, mat, uni, count, kind };
 }
 function updateFallingLayer(layer, dt, kind, active) {
   if (!layer) return;
   if (!active) { layer.inst.visible = false; return; }
   layer.inst.visible = true;
+  const U = layer.uni;
   const fp = !sandboxMode;
-  const ax = fp ? ctrl.x : sand.tx, az = fp ? ctrl.z : sand.tz;
-  const baseY = fp ? Math.max(0.05, camera.position.y - EYE_H) : 0.3;
-  const R = fp ? (kind === 'leaf' ? 30 : 24) : 82;
-  const topY = fp ? 9.5 : 20.0;
-  if (!layer.inited) {
-    layer.inited = true;
-    for (let i = 0; i < layer.state.length; i++) {
-      const it = layer.state[i];
-      it.x = ax + (Math.random() * 2 - 1) * R;
-      it.z = az + (Math.random() * 2 - 1) * R;
-      it.y = baseY + 0.35 + Math.random() * topY;
-      it.vy = kind === 'leaf' ? (0.62 + Math.random() * 0.80) : (0.24 + Math.random() * 0.34);
-      it.sway = kind === 'leaf' ? (0.50 + Math.random() * 0.85) : (0.20 + Math.random() * 0.36);
-      it.spin = (0.7 + Math.random() * 1.9) * (Math.random() < 0.5 ? -1 : 1);
-      it.spin2 = (0.5 + Math.random() * 1.5) * (Math.random() < 0.5 ? -1 : 1);
-      it.scale = kind === 'leaf' ? (0.95 + Math.random() * 0.80) : (0.82 + Math.random() * 0.68);
-    }
-  }
   const wu = getWindUniforms();
-  const wDir = wu.uWindDir.value, wStr = Math.min(2.2, wu.uWindStrength.value);
-  const driftK = kind === 'leaf' ? 1.5 : 0.78;
-  const windGust = 0.65 + 0.35 * Math.sin(elapsed * 0.9);
-  for (let i = 0; i < layer.state.length; i++) {
-    const it = layer.state[i];
-    it.y -= it.vy * dt * (1.0 + 0.06 * wStr);
-    it.x += (wDir.x * wStr * driftK * windGust + Math.sin(elapsed * (0.8 + it.sway) + it.rx) * it.sway) * dt;
-    it.z += (wDir.y * wStr * driftK * windGust + Math.cos(elapsed * (0.7 + it.sway) + it.rz) * it.sway * 0.8) * dt;
-    const dx = it.x - ax; if (dx > R) it.x -= 2 * R; else if (dx < -R) it.x += 2 * R;
-    const dz = it.z - az; if (dz > R) it.z -= 2 * R; else if (dz < -R) it.z += 2 * R;
-    if (it.y < baseY + 0.06) {
-      it.y = baseY + topY * (0.62 + Math.random() * 0.38);
-      it.x = ax + (Math.random() * 2 - 1) * R;
-      it.z = az + (Math.random() * 2 - 1) * R;
-    }
-    it.rx += it.spin * dt; it.ry += it.spin2 * dt; it.rz += it.spin * 0.62 * dt;
-    _wxE.set(it.rx, it.ry, it.rz);
-    _wxQ.setFromEuler(_wxE);
-    _wxP.set(it.x, it.y, it.z);
-    _wxS.set(it.scale, it.scale, it.scale);
-    _wxM4.compose(_wxP, _wxQ, _wxS);
-    layer.inst.setMatrixAt(i, _wxM4);
+  U.uTime.value = elapsed;
+  U.uWindDir.value.copy(wu.uWindDir.value);
+  U.uWindStrength.value = weatherCur.wind;
+  if (fp) {
+    let gy = groundScatterY(ctrl.x, ctrl.z);
+    if (gy === null || gy > 1.2) gy = 0.18;
+    U.uAnchor.value.set(ctrl.x, gy + 0.02, ctrl.z);
+    U.uRadius.value = kind === 'leaf' ? 27.0 : 22.0;
+    U.uTopH.value = 9.0;
+  } else {
+    U.uAnchor.value.set(sand.tx, 0.24, sand.tz);
+    U.uRadius.value = 72.0;
+    U.uTopH.value = 18.0;
   }
-  layer.inst.instanceMatrix.needsUpdate = true;
+  const windK = Math.max(0, weatherCur.wind - 0.30);
+  if (kind === 'leaf') {
+    U.uAmt.value = clamp(0.34 + windK * 0.42 + weatherCur.storm * 0.55, 0.34, 1.0);
+  } else {
+    U.uAmt.value = clamp(0.38 + windK * 0.35 + weatherCur.storm * 0.30, 0.38, 1.0);
+  }
 }
 function updateSnowMounds() {
   const m = weatherFX.snowMounds;
@@ -10179,7 +10534,7 @@ function initWeatherFX() {
   }
 
   /* ---------- 春季花瓣 / 秋季落叶：地面散落层 + 空中持续飘落 ---------- */
-  weatherFX.groundLeaves = makeGroundScatter('leaf', 2600, sprites.leaf, [0xd99a2b, 0xcb7a1d, 0xb75618, 0x9c3c15, 0xd9ae3c, 0x8b2f16, 0xe0a638]);
+  weatherFX.groundLeaves = makeGroundScatter('leaf', 2600, sprites.leaf, [0xc98f2d, 0xd9a53c, 0xb96a22, 0x9c4418, 0xd7ac46, 0x8a3817, 0xa97532, 0xe0a83a, 0x7e2f15]);
   weatherFX.groundPetals = makeGroundScatter('petal', 2200, sprites.petal, [0xff8fb1, 0xff79a3, 0xf26592, 0xffa9c6, 0xffc6d9]);
   weatherFX.fallingLeaves = makeFallingLayer('leaf', 300, sprites.leaf);
   weatherFX.fallingPetals = makeFallingLayer('petal', 230, sprites.petal);
@@ -10311,7 +10666,8 @@ function initWeatherFX() {
     const mat = new THREE.MeshStandardMaterial({ color: 0xe9eff8, roughness: 0.94, metalness: 0 });
     mat.userData.isWeatherFX = true; mat.userData._wxFxMat = true; mat.userData.noSurface = true;
     const inst = new THREE.InstancedMesh(geo, mat, N);
-    inst.frustumCulled = false; inst.castShadow = false; inst.receiveShadow = true;
+    inst.frustumCulled = false;
+  inst.userData.noChunk = true; inst.castShadow = false; inst.receiveShadow = true;
     inst.visible = false; inst.renderOrder = 1;
     const data = [];
     let placed = 0, tries = 0;
@@ -10616,13 +10972,112 @@ function batchStaticBoxMeshes() {
     b.root.add(im);
   });
 }
+/* 【视锥剔除优化】把跨越整个校园的大型 InstancedMesh（枝干、灌木、绿篱、树盘等）按空间网格拆分为多个小批次：
+   每个分块独立包围球（含风摆余量，避免边缘裁切/突兀闪现），相机视野外的分块直接跳过绘制；
+   实例矩阵/材质/几何完全复用，不改变任何外观与阴影。 */
+function splitLargeInstancedMeshes(cell, outerCell, minCount) {
+  if (!scene) return;
+  const targets = [];
+  scene.traverse(o => {
+    if (!o.isInstancedMesh) return;
+    if (o.parent !== scene) return;
+    if (!o.visible) return;
+    if (o.userData && (o.userData.noChunk || o.userData.isWeatherFX || o.userData.keepBoundingSphere)) return;
+    const isBranch = !!(o.userData && o.userData.branchMesh);
+    if (!isBranch && o.count < minCount) return;
+    if (o.count < 2) return;
+    if (teachInteriorMeshes.indexOf(o) >= 0) return;
+    if (o.computeBoundingSphere) o.computeBoundingSphere();
+    const bs = o.boundingSphere;
+    if (!bs || bs.radius <= cell * 0.85) {
+      if (bs) {
+        bs.radius += isBranch ? 6.0 : ((o.userData && (o.userData.bushMesh || o.userData.hedgeMesh)) ? 0.55 : 0.5);
+        o.userData.keepBoundingSphere = true;
+      }
+      return;
+    }
+    targets.push(o);
+  });
+  const replaced = new Map();
+  for (let ti = 0; ti < targets.length; ti++) {
+    const o = targets[ti];
+    const src = o.instanceMatrix.array;
+    const count = o.count;
+    const groups = new Map();
+    for (let i = 0; i < count; i++) {
+      const x = src[i * 16 + 12], z = src[i * 16 + 14];
+      const key = spatialChunkKey(x, z, cell, outerCell);
+      let g = groups.get(key);
+      if (!g) { g = []; groups.set(key, g); }
+      g.push(i);
+    }
+    if (groups.size <= 1) {
+      /* 虽然半径大但实例集中在一个格子，无需拆分，仅外扩包围球防边缘裁切 */
+      const bs2 = o.boundingSphere;
+      if (bs2) { bs2.radius += o.userData && o.userData.branchMesh ? 6.0 : 0.5; o.userData.keepBoundingSphere = true; }
+      continue;
+    }
+    const chunks = [];
+    const isBranch = !!(o.userData && o.userData.branchMesh);
+    const margin = isBranch ? 6.0 : ((o.userData && (o.userData.bushMesh || o.userData.hedgeMesh)) ? 0.55 : 0.5);
+    const srcCol = o.instanceColor ? o.instanceColor.array : null;
+    groups.forEach(idxs => {
+      const im = new THREE.InstancedMesh(o.geometry, o.material, idxs.length);
+      const dst = im.instanceMatrix.array;
+      for (let j = 0; j < idxs.length; j++) {
+        const si = idxs[j] * 16, di = j * 16;
+        for (let k = 0; k < 16; k++) dst[di + k] = src[si + k];
+      }
+      im.instanceMatrix.needsUpdate = true;
+      if (srcCol) {
+        const colArr = new Float32Array(idxs.length * 3);
+        for (let j = 0; j < idxs.length; j++) {
+          const si = idxs[j] * 3, di = j * 3;
+          colArr[di] = srcCol[si]; colArr[di + 1] = srcCol[si + 1]; colArr[di + 2] = srcCol[si + 2];
+        }
+        im.instanceColor = new THREE.InstancedBufferAttribute(colArr, 3);
+      }
+      im.castShadow = o.castShadow;
+      im.receiveShadow = o.receiveShadow;
+      im.renderOrder = o.renderOrder;
+      im.visible = o.visible;
+      im.frustumCulled = true;
+      if (o.userData) { for (const k in o.userData) im.userData[k] = o.userData[k]; }
+      im.userData.keepBoundingSphere = true;
+      im.userData.chunkOf = o;
+      im.computeBoundingSphere();
+      if (im.boundingSphere) im.boundingSphere.radius += margin;
+      scene.add(im);
+      chunks.push(im);
+    });
+    if (chunks.length) replaced.set(o, chunks);
+  }
+  if (replaced.size) {
+    const swapList = arr => {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const ch = replaced.get(arr[i]);
+        if (ch) { arr.splice(i, 1, ...ch); }
+      }
+    };
+    swapList(foliageMeshes);
+    swapList(treeLeafMeshes);
+    replaced.forEach((chunks, old) => { if (old.parent) old.parent.remove(old); });
+  }
+}
 /* 为场景内所有 InstancedMesh（树、树冠投影、土盘、建筑实例、杂物等）计算包围球并开启视锥剔除 */
 function cullInstancedMeshes() {
   if (!scene) return;
+  splitLargeInstancedMeshes(270, 640, 46);
   scene.updateMatrixWorld(true);
   scene.traverse(o => {
     if (o.isInstancedMesh) {
+      if (o.userData && o.userData.keepBoundingSphere && o.boundingSphere) { o.frustumCulled = true; return; }
       if (o.computeBoundingSphere) o.computeBoundingSphere();
+      /* 单株/未拆分枝干同样为风摆预留包围球余量，避免台风天在视野边缘被裁切/闪现 */
+      if (o.userData && o.userData.branchMesh && o.boundingSphere) {
+        o.boundingSphere.radius += 6.0;
+        o.userData.keepBoundingSphere = true;
+      }
       o.frustumCulled = true;
     }
   });
@@ -12679,13 +13134,8 @@ function buildCampus() {
         for (let k = 0; k < 6; k++) {
           const bd = bushData[k];
           const bx = PX + sd.dir * bd.dx;
-          /* 【PBR 升级 · 改动】灌木改为透明叶片面片簇（去掉球形叶团） */
-          const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(k % 2));
-          bush.scale.set(bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
-          bush.position.set(bx, gy + 0.5 + bd.bs * 0.72, bd.dz);
-          bush.castShadow = false; bush.receiveShadow = false;
-          foliageMeshes.push(bush);
-          planterG.add(bush);
+          /* 【GPU 植被合批】灌木叶片面片簇登记为实例化批次（原为逐丛 Mesh） */
+          addBushCardInstance(k % 2, bx, gy + 0.5 + bd.bs * 0.72, bd.dz, bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
         }
         /* 每座花坛两棵高大乔木（树冠非常大，关于路镜像） */
         treeData.forEach(td => {
@@ -12751,13 +13201,8 @@ function buildCampus() {
         for (let k = 0; k < nBush; k++) {
           const bd = bushData[k];
           const bx = PX + sd.dir * bd.dx;
-          /* 【PBR 升级 · 改动】灌木改为透明叶片面片簇（去掉球形叶团） */
-          const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(k % 2));
-          bush.scale.set(bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
-          bush.position.set(bx, gy + 0.5 + bd.bs * 0.72, bd.dz);
-          bush.castShadow = false; bush.receiveShadow = false;
-          foliageMeshes.push(bush);
-          planterG.add(bush);
+          /* 【GPU 植被合批】灌木叶片面片簇登记为实例化批次（原为逐丛 Mesh） */
+          addBushCardInstance(k % 2, bx, gy + 0.5 + bd.bs * 0.72, bd.dz, bd.bs * 1.45, bd.bs * 1.15, bd.bs * 1.45);
         }
         treeData.forEach(td => {
           treeSpots.push({
@@ -12845,23 +13290,43 @@ function buildCampus() {
     }
   }
   {
-    /* 紧贴南围墙内侧的连续灌木绿墙（补齐树干间视线空隙） */
+    /* 紧贴南围墙内侧的连续灌木绿墙（补齐树干间视线空隙）—— 由逐丛 Mesh 合并为 2 个实例化批次，随后按空间分块视锥剔除 */
     const hedgeGeo = new THREE.IcosahedronGeometry(1, 1);
     const hedgeM1 = new PhysicalMat({ color: 0x365627, roughness: 0.97, flatShading: true });
     const hedgeM2 = new PhysicalMat({ color: 0x426a31, roughness: 0.97, flatShading: true });
-    const hedgeG = new THREE.Group();
+    const hedgeLists = [[], []];
     for (let x = -199; x <= 279; x += 2.7) {
       if (Math.abs(x) < 35) continue;
       const hh = rr(1.7, 2.35);
-      const bush = new THREE.Mesh(hedgeGeo, (Math.round(x / 2.7) & 1) ? hedgeM1 : hedgeM2);
-      bush.scale.set(rr(2.2, 2.7), hh, rr(1.5, 1.9));
-      bush.position.set(x + rr(-0.4, 0.4), hh * 0.72, 310.4 + rr(-0.35, 0.35));
-      bush.rotation.y = rr(0, 3.14);
-      bush.castShadow = true;
-      bush.receiveShadow = false;
-      hedgeG.add(bush);
+      const mi = (Math.round(x / 2.7) & 1) ? 0 : 1;
+      hedgeLists[mi].push({
+        x: x + rr(-0.4, 0.4), y: hh * 0.72, z: 310.4 + rr(-0.35, 0.35),
+        sx: rr(2.2, 2.7), sy: hh, sz: rr(1.5, 1.9), rot: rr(0, 3.14)
+      });
     }
-    scene.add(hedgeG);
+    [hedgeM1, hedgeM2].forEach((hm, mi) => {
+      const list = hedgeLists[mi];
+      if (!list.length) return;
+      const im = new THREE.InstancedMesh(hedgeGeo, hm, list.length);
+      const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler();
+      const p4 = new THREE.Vector3(), s4 = new THREE.Vector3();
+      for (let i = 0; i < list.length; i++) {
+        const d = list[i];
+        p4.set(d.x, d.y, d.z);
+        e4.set(0, d.rot, 0);
+        q4.setFromEuler(e4);
+        s4.set(d.sx, d.sy, d.sz);
+        m4.compose(p4, q4, s4);
+        im.setMatrixAt(i, m4);
+      }
+      im.instanceMatrix.needsUpdate = true;
+      im.castShadow = true;
+      im.receiveShadow = false;
+      im.frustumCulled = true;
+      im.userData.hedgeMesh = true;
+      if (im.computeBoundingSphere) im.computeBoundingSphere();
+      scene.add(im);
+    });
   }
   for (let x = -192; x <= 272; x += 7.0) {
     if (!inIv(x, [[-64, 64], [-120, -76]])) {
@@ -13023,13 +13488,8 @@ function buildCampus() {
           const idx = k + (sd > 0 ? 1 : 0);
           if (idx % 6 === 3) return;   // 少量错落留白，避免呆板
           const bs = rr(0.85, 1.2);
-          /* 【PBR 升级 · 改动】宿舍庭院灌木改为透明叶片面片簇 */
-          const bush = new THREE.Mesh(bushCardGeometry(), bushCardMaterial(idx % 2));
-          bush.scale.set(bs * 1.45, bs * 1.1, bs * 1.45);
-          bush.position.set(bx + rr(-0.35, 0.35), 0.48 + bs * 0.72, PZ + sd * (PD / 2 - 1.9) + rr(-0.35, 0.35));
-          bush.castShadow = false; bush.receiveShadow = false;
-          foliageMeshes.push(bush);
-          planterG.add(bush);
+          /* 【GPU 植被合批】宿舍庭院灌木登记为实例化批次 */
+          addBushCardInstance(idx % 2, bx + rr(-0.35, 0.35), 0.48 + bs * 0.72, PZ + sd * (PD / 2 - 1.9) + rr(-0.35, 0.35), bs * 1.45, bs * 1.1, bs * 1.45);
           nb++;
         });
       }
