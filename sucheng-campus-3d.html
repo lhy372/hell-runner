@@ -2444,7 +2444,7 @@ function initMats() {
   MATS.glaze = new PhysicalMat({ color: 0x3f6a52, roughness: 0.46, metalness: 0.16 });
   MATS.gateBrick = new PhysicalMat({ color: 0x7a4d42, roughness: 0.96 });
   MATS.glazeDark = new PhysicalMat({ color: 0x30523f, roughness: 0.5, metalness: 0.14 });
-  MATS.trunk = new PhysicalMat({ color: 0x5a4433, roughness: 1 });
+  MATS.trunk = new PhysicalMat({ color: 0x8a725d, roughness: 0.95 });
   MATS.crown = new PhysicalMat({ color: 0xffffff, roughness: 0.94, flatShading: true });
   /* 【走廊材质升级 · 改动】三类专用走廊墙面材质（世界坐标 UV，保证跨构件分格/砖缝尺度一致） */
   MATS.corrRedPaint = makeCorridorMat('red');
@@ -6056,12 +6056,13 @@ function realBarkMat(tint) {
   if (_barkMats.has(tint)) return _barkMats.get(tint);
   if (!_realBarkTex) {
     const [c, x] = cv(256, 512);
+    /* 【树干提亮 · 改动】树皮底色改为自然暖灰褐，避免背光/阴影下树干发黑 */
     const g = x.createLinearGradient(0, 0, 256, 0);
-    g.addColorStop(0, '#4a392b');
-    g.addColorStop(0.28, '#6a5441');
-    g.addColorStop(0.55, '#554335');
-    g.addColorStop(0.8, '#6e5843');
-    g.addColorStop(1, '#47372a');
+    g.addColorStop(0, '#8a7563');
+    g.addColorStop(0.28, '#a38b74');
+    g.addColorStop(0.55, '#927b65');
+    g.addColorStop(0.8, '#a89078');
+    g.addColorStop(1, '#7e6a58');
     x.fillStyle = g; x.fillRect(0, 0, 256, 512);
     for (let i = 0; i < 210; i++) {
       const px = Math.random() * 256;
@@ -6069,8 +6070,8 @@ function realBarkMat(tint) {
       const len = 42 + Math.random() * 170;
       const w = 1.2 + Math.random() * 5.4;
       x.strokeStyle = Math.random() < 0.56
-        ? `rgba(26,18,11,${0.16 + Math.random() * 0.34})`
-        : `rgba(178,152,120,${0.08 + Math.random() * 0.20})`;
+        ? `rgba(52,40,30,${0.10 + Math.random() * 0.20})`
+        : `rgba(214,192,164,${0.10 + Math.random() * 0.20})`;
       x.lineWidth = w; x.lineCap = 'round';
       x.beginPath();
       x.moveTo(px, py);
@@ -6080,8 +6081,8 @@ function realBarkMat(tint) {
     }
     for (let i = 0; i < 260; i++) {
       x.fillStyle = Math.random() < 0.7
-        ? `rgba(32,23,15,${0.12 + Math.random() * 0.24})`
-        : `rgba(120,128,84,${0.06 + Math.random() * 0.12})`;
+        ? `rgba(58,44,32,${0.08 + Math.random() * 0.14})`
+        : `rgba(140,146,102,${0.06 + Math.random() * 0.10})`;
       x.beginPath();
       x.ellipse(Math.random() * 256, Math.random() * 512, 1.2 + Math.random() * 3.6, 2.4 + Math.random() * 9, 0, 0, Math.PI * 2);
       x.fill();
@@ -6092,8 +6093,8 @@ function realBarkMat(tint) {
     _realBarkTex = t;
   }
   const m = new PhysicalMat({
-    map: _realBarkTex, bumpMap: _realBarkTex, bumpScale: 0.055,
-    color: tint, roughness: 0.97, metalness: 0,
+    map: _realBarkTex, bumpMap: _realBarkTex, bumpScale: 0.032,
+    color: tint, roughness: 0.92, metalness: 0,
     side: THREE.DoubleSide
   });
   _barkMats.set(tint, m);
@@ -8097,27 +8098,37 @@ function setupPicking() {
   canvas.addEventListener('pointercancel', e => {
     if (e.pointerId === lookId) lookId = null;
   });
-  canvas.addEventListener('wheel', e => {
+  /* 【沙盘交互修正】缩放范围统一到与聚焦距离一致（34~920），滚轮/触控板/触屏平滑缩放；
+     监听 window 保证指针在提示文字等非控件区域也能缩放 */
+  const SAND_MIN_DIST = 34, SAND_MAX_DIST = 920;
+  const applySandZoom = factor => {
+    sand.tdist = clamp(sand.tdist * factor, SAND_MIN_DIST, SAND_MAX_DIST);
+    sand.last = performance.now();
+  };
+  window.addEventListener('wheel', e => {
+    if (!sandboxMode) return;
+    if (e.target && e.target.closest && e.target.closest('.card, .timebar, .views, button, input, a')) return;
     e.preventDefault();
-    if (sandboxMode) {
-      sand.tdist = clamp(sand.tdist * (1 + e.deltaY * 0.0008), 120, 760);
-      sand.last = performance.now();
-    }
+    let dy = e.deltaY || 0;
+    if (e.deltaMode === 1) dy *= 32;
+    else if (e.deltaMode === 2) dy *= 360;
+    dy = clamp(dy, -240, 240);
+    applySandZoom(Math.exp(dy * 0.00125));
   }, { passive: false });
 
   /* ---------- 触屏：直接用 Touch 事件驱动（比 Pointer 事件更灵敏，不受捕获失败影响） ---------- */
   const SKIP_UI = '#joy, .views, .timebar, .card, button, input, a';
   const isControlTarget = el => !!(el && el.closest && el.closest(SKIP_UI));
   let touchId = null, tx = 0, ty = 0, tMoved = 0, tTime = 0;
-  let pinchD = 0;
+  let pinchD = 0, pinchMidX = 0, pinchMidY = 0;
 
   document.addEventListener('touchstart', e => {
     if (isControlTarget(e.target)) return;   // 摇杆、按钮、时间轴等交给它们自己处理
     if (sandboxMode && e.touches.length >= 2) {
-      pinchD = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
+      const ta = e.touches[0], tb = e.touches[1];
+      pinchD = Math.hypot(ta.clientX - tb.clientX, ta.clientY - tb.clientY);
+      pinchMidX = (ta.clientX + tb.clientX) / 2;
+      pinchMidY = (ta.clientY + tb.clientY) / 2;
       touchId = null;
       if (e.cancelable) e.preventDefault();
       return;
@@ -8140,15 +8151,23 @@ function setupPicking() {
 
   document.addEventListener('touchmove', e => {
     if (sandboxMode && e.touches.length >= 2) {
-      const d = Math.hypot(
-        e.touches[0].clientX - e.touches[1].clientX,
-        e.touches[0].clientY - e.touches[1].clientY
-      );
-      if (pinchD > 0 && d > 0) {
-        sand.tdist = clamp(sand.tdist * pinchD / d, 120, 760);
+      const ta = e.touches[0], tb = e.touches[1];
+      const d = Math.hypot(ta.clientX - tb.clientX, ta.clientY - tb.clientY);
+      const mx = (ta.clientX + tb.clientX) / 2;
+      const my = (ta.clientY + tb.clientY) / 2;
+      /* 双指捏合缩放（范围与聚焦一致，不再一捏就跳到 120） */
+      if (pinchD > 0 && d > 0) applySandZoom(pinchD / d);
+      /* 双指左右/上下滑动：平移沙盘目标点（屏幕右滑 → 场景跟随右移） */
+      if (e.touches.length === 2) {
+        const ld = toLogicalDelta(mx - pinchMidX, my - pinchMidY);
+        const panScale = sand.dist * 0.00125;
+        const sinA = Math.sin(sand.az), cosA = Math.cos(sand.az);
+        /* 相机右方向 = (cosA, -sinA)，屏幕向里方向 = (-sinA, -cosA) */
+        sand.ttx = clamp(sand.ttx - cosA * ld.x * panScale - sinA * ld.y * panScale, -280, 360);
+        sand.ttz = clamp(sand.ttz + sinA * ld.x * panScale - cosA * ld.y * panScale, -180, 380);
         sand.last = performance.now();
       }
-      pinchD = d;
+      pinchD = d; pinchMidX = mx; pinchMidY = my;
       if (e.cancelable) e.preventDefault();
       return;
     }
@@ -8166,6 +8185,14 @@ function setupPicking() {
 
   document.addEventListener('touchend', e => {
     if (e.touches.length < 2) pinchD = 0;
+    /* 双指松开一指后立即恢复单指旋转/滑动，避免必须全部抬手才能继续拖动 */
+    if (sandboxMode && touchId === null && e.touches.length === 1) {
+      const rt = e.touches[0];
+      touchId = rt.identifier;
+      tx = rt.clientX; ty = rt.clientY;
+      tMoved = 99; tTime = 0;
+      return;
+    }
     if (touchId === null) return;
     for (let i = 0; i < e.changedTouches.length; i++) {
       const t = e.changedTouches[i];
@@ -8271,7 +8298,7 @@ function selectObject(obj) {
     sand.ttx = center.x;
     sand.ttz = center.z;
     sand.tty = clamp(center.y * 0.35 + 2.0, 2.0, 12.0);
-    sand.tdist = clamp(span * 1.55 + 30, 55, 320);
+    sand.tdist = clamp(span * 1.55 + 30, 42, 340);
     sand.tel = clamp(Math.max(sand.tel, 0.52), 0.42, 0.92);
     sand.last = performance.now();
   }
