@@ -541,6 +541,56 @@ const sand = {
   az: 0.36, el: 0.78, dist: 560, tx: 30, ty: 6, tz: 120, last: 0,
   taz: 0.36, tel: 0.78, tdist: 560, ttx: 30, tty: 6, ttz: 120
 };
+/* 【沙盘相机防穿模】大型建筑包围盒列表：相机绕转/缩放时自动避开，避免钻入屋顶/墙体产生大黑块 */
+const sandOccluders = [];
+let _rbTmin = 0, _rbTmax = 0;
+function sandRayBox(ox, oy, oz, dx, dy, dz, b, m) {
+  let tmin = -Infinity, tmax = Infinity;
+  if (Math.abs(dx) < 1e-6) { if (ox < b.x0 - m || ox > b.x1 + m) return 0; }
+  else {
+    let t1 = (b.x0 - m - ox) / dx, t2 = (b.x1 + m - ox) / dx;
+    if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return 0;
+  }
+  if (Math.abs(dy) < 1e-6) { if (oy < b.y0 - m || oy > b.y1 + m) return 0; }
+  else {
+    let t1 = (b.y0 - m - oy) / dy, t2 = (b.y1 + m - oy) / dy;
+    if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return 0;
+  }
+  if (Math.abs(dz) < 1e-6) { if (oz < b.z0 - m || oz > b.z1 + m) return 0; }
+  else {
+    let t1 = (b.z0 - m - oz) / dz, t2 = (b.z1 + m - oz) / dz;
+    if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; }
+    if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return 0;
+  }
+  if (tmax < 0) return 0;
+  _rbTmin = tmin; _rbTmax = tmax;
+  return tmin < 0 ? 2 : 1;
+}
+function buildSandOccluders() {
+  sandOccluders.length = 0;
+  for (let i = 0; i < pickables.length; i++) {
+    const obj = pickables[i];
+    const b = obj && obj.userData && obj.userData._fpBB;
+    if (!b) continue;
+    const info = obj.userData.info;
+    if (info && (info.tag === 'CORRIDOR' || info.tag === 'SPORTS FIELD' || info.tag === 'GEOGRAPHIC GARDEN' || info.tag === 'GARDEN')) continue;
+    const w = b.max.x - b.min.x, h = b.max.y - b.min.y, d = b.max.z - b.min.z;
+    if (w < 5 || d < 5 || h < 3 || w > 140 || d > 140) continue;
+    sandOccluders.push({ x0: b.min.x, x1: b.max.x, y0: b.min.y, y1: b.max.y, z0: b.min.z, z1: b.max.z });
+  }
+}
+function sandTargetInBox(x, z) {
+  for (let i = 0; i < sandOccluders.length; i++) {
+    const b = sandOccluders[i];
+    if (x > b.x0 - 1.5 && x < b.x1 + 1.5 && z > b.z0 - 1.5 && z < b.z1 + 1.5) return true;
+  }
+  return false;
+}
 let resetLookHook = null;
 
 /* 第一人称状态：人眼高度、碰撞体 */
@@ -7932,10 +7982,30 @@ function updateCamera(delta) {
     sand.ty += (sand.tty - sand.ty) * k;
     sand.tz += (sand.ttz - sand.tz) * k;
     const ce = Math.cos(sand.el), se = Math.sin(sand.el);
+    const dirX = Math.sin(sand.az) * ce, dirY = se, dirZ = Math.cos(sand.az) * ce;
+    /* 【沙盘相机防穿模】沿目标→相机射线检测大型建筑包围盒（外扩 1.2m 安全边距）：
+       - 目标在建筑内（点击聚焦时）：相机至少退到建筑外侧，能从外面看建筑；
+       - 目标在建筑外：仅当相机落点会进入/贴近建筑时才把相机拉回墙外，
+         相机在建筑更远处（建筑只是挡在目标与相机之间）时不干预，保持沙盘全景距离 */
+    let minCam = 0;
+    for (let i = 0; i < sandOccluders.length; i++) {
+      const b = sandOccluders[i];
+      const hit = sandRayBox(sand.tx, sand.ty, sand.tz, dirX, dirY, dirZ, b, 1.2);
+      if (hit === 2 && _rbTmax > 0) minCam = Math.max(minCam, _rbTmax);
+    }
+    let camDist = Math.max(sand.dist, minCam);
+    for (let i = 0; i < sandOccluders.length; i++) {
+      const b = sandOccluders[i];
+      const hit = sandRayBox(sand.tx, sand.ty, sand.tz, dirX, dirY, dirZ, b, 1.2);
+      if (hit === 1 && _rbTmin > 0 && camDist > _rbTmin && camDist < _rbTmax) {
+        camDist = Math.min(camDist, Math.max(minCam, _rbTmin - 0.1));
+      }
+    }
+    const camY = Math.max(1.2, sand.ty + dirY * camDist);
     camera.position.set(
-      sand.tx + Math.sin(sand.az) * ce * sand.dist,
-      sand.ty + se * sand.dist,
-      sand.tz + Math.cos(sand.az) * ce * sand.dist
+      sand.tx + dirX * camDist,
+      camY,
+      sand.tz + dirZ * camDist
     );
     camera.up.set(0, 1, 0);
     camera.lookAt(sand.tx, sand.ty, sand.tz);
@@ -8163,8 +8233,18 @@ function setupPicking() {
         const panScale = sand.dist * 0.00125;
         const sinA = Math.sin(sand.az), cosA = Math.cos(sand.az);
         /* 相机右方向 = (cosA, -sinA)，屏幕向里方向 = (-sinA, -cosA) */
-        sand.ttx = clamp(sand.ttx - cosA * ld.x * panScale - sinA * ld.y * panScale, -280, 360);
-        sand.ttz = clamp(sand.ttz + sinA * ld.x * panScale - cosA * ld.y * panScale, -180, 380);
+        const ntx = clamp(sand.ttx - cosA * ld.x * panScale - sinA * ld.y * panScale, -280, 360);
+        const ntz = clamp(sand.ttz + sinA * ld.x * panScale - cosA * ld.y * panScale, -180, 380);
+        if (sandTargetInBox(sand.ttx, sand.ttz)) {
+          /* 聚焦建筑内部目标时允许平移离开 */
+          sand.ttx = ntx; sand.ttz = ntz;
+        } else if (!sandTargetInBox(ntx, ntz)) {
+          sand.ttx = ntx; sand.ttz = ntz;
+        } else if (!sandTargetInBox(ntx, sand.ttz)) {
+          sand.ttx = ntx;
+        } else if (!sandTargetInBox(sand.ttx, ntz)) {
+          sand.ttz = ntz;
+        }
         sand.last = performance.now();
       }
       pinchD = d; pinchMidX = mx; pinchMidY = my;
@@ -9854,6 +9934,7 @@ function build() {
   buildGroundAndRoads();
   buildCampus();
   buildFPColliders();
+  buildSandOccluders();
   /* 【低损性能】静态盒体合批 → 实例包围球/视锥剔除 → 冻结静态矩阵（不改变任何光照与阴影外观） */
   batchStaticBoxMeshes();
   cullInstancedMeshes();
